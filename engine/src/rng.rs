@@ -33,6 +33,7 @@ impl std::fmt::Display for Key {
 }
 
 /// 训练用的快速随机数（SplitMix64），不分流，和原版只求分布相同
+#[derive(Clone)]
 pub struct Fast(pub u64);
 impl Fast {
     fn next(&mut self) -> u64 {
@@ -97,6 +98,7 @@ impl LuaRandom {
 }
 
 /// 一局游戏的全部随机流：每个 key 一条
+#[derive(Clone)]
 pub struct Streams { seed: String, hashed: f64, state: HashMap<String, f64> }
 impl Streams {
     pub fn new(seed: &str) -> Self {

@@ -43,6 +43,8 @@ pub struct Card {
     pub origin: Suit,
     /// 在手里背面朝下
     pub face_down: bool,
+    /// 玩家不知道这是哪张牌。背面朝下抽到时开始，打出、被消耗牌改过或回合结束后公开；弃掉不公开
+    pub hidden: bool,
     /// Cerulean Bell 强制选中
     pub forced: bool,
 }
@@ -60,6 +62,7 @@ impl Card {
             debuffed: false,
             origin: suit,
             face_down: false,
+            hidden: false,
             forced: false,
         }
     }

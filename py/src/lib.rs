@@ -1,3 +1,6 @@
+mod convert;
+mod env;
+
 use balatro_engine::rng;
 use pyo3::prelude::*;
 
@@ -31,5 +34,6 @@ impl Streams {
 
 #[pymodule]
 fn balatro_rl(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<Streams>()
+    m.add_class::<Streams>()?;
+    env::register(m)
 }

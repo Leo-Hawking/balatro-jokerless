@@ -2,8 +2,10 @@
 
 pub mod action;
 pub mod card;
+pub mod env;
 pub mod game;
 pub mod item;
+pub mod observe;
 pub mod rng;
 pub mod rules;
 pub mod score;

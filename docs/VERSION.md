@@ -64,6 +64,13 @@ cargo run --release -p balatro-diff -- --replay --seed 1 --game 25    # 单独�
 cargo run --release -p balatro-diff -- --monte-carlo --jobs 26 --output docs/MONTE_CARLO.md
 ```
 
+信息泄露测试和训练接口（包含在上面的 `cargo test` 和 `pytest` 里），说明和吞吐量见 [API.md](API.md)：
+
+```bash
+cargo test --release -p balatro-engine --test leak
+pytest tests/leak
+```
+
 真机抽查的步骤见 [oracle/README.md](../oracle/README.md)。
 
 如果 `cargo` 没有输出、一直卡住，多半是 `sccache` 的服务没起来，在命令前加 `RUSTC_WRAPPER=` 即可绕过。

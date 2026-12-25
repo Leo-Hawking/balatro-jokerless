@@ -5,7 +5,7 @@ use crate::card::{Card, Edition, sort_hand};
 use crate::item::{Consumable, Item, Offer, Tag, price, sell_price};
 use crate::rng::{Key, Rng};
 use crate::rules::*;
-use crate::score::{BlindState, Levels, Table, hook_discards, play_order, score};
+use crate::score::{BlindState, Levels, Score, Table, hook_discards, play_order, score};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -40,6 +40,29 @@ pub struct Illegal(pub &'static str);
 type Check<T = ()> = Result<T, Illegal>;
 fn require(ok: bool, why: &'static str) -> Check {
     if ok { Ok(()) } else { Err(Illegal(why)) }
+}
+
+/// 一步里发生的事。只记看得到的
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    BlindStarted { blind: Blind, target: f64 },
+    HandScored { hand: HandKind, chips: f64, mult: f64, score: f64 },
+    /// The Hook 弃掉的张数
+    HookDiscarded(usize),
+    /// 回合结算的收入，不含黄金牌
+    BlindDefeated { blind: Blind, income: i64 },
+    /// 牌组多了、少了一张牌
+    CardAdded(Card),
+    CardDestroyed(Card),
+    /// 效果生成的消耗牌，不含购买
+    ConsumableCreated(Consumable),
+    TagGained(TagKind),
+    TagUsed(TagKind),
+    LevelChanged { hand: HandKind, level: u32 },
+    /// 这一步资金的净变化
+    DollarsChanged(i64),
+    Won,
+    Lost,
 }
 
 /// 弃牌次数、出牌次数都用有符号数：Hieroglyph 会让商店里显示的次数临时偏小
@@ -85,6 +108,8 @@ pub struct State {
     pub hand: Vec<Card>,
     pub discard: Vec<Card>,
     pub next_id: u32,
+    /// 牌库底有几张牌的位置是公开的（开包后放回的手牌、新买的牌），洗牌后归零
+    pub known_bottom: usize,
 
     pub levels: Levels,
     pub times_played: [u32; HandKind::ALL.len()],
@@ -128,6 +153,9 @@ pub struct State {
     pub edition_rate: f64,
     pub discount: f64,
     pub interest_cap: i64,
+
+    /// 最近一步的事件
+    pub events: Vec<Event>,
 }
 
 /// 从位掩码取出位置，从左到右
@@ -167,6 +195,7 @@ impl State {
             deck,
             hand: vec![],
             discard: vec![],
+            known_bottom: 0,
             levels: Levels::default(),
             times_played: [0; HandKind::ALL.len()],
             visible: HAND_VISIBLE,
@@ -199,6 +228,7 @@ impl State {
             edition_rate: EDITION_RATE,
             discount: 0.0,
             interest_cap: INTEREST_CAP,
+            events: vec![],
         };
         s.boss = s.draw_boss(rng);
         s.voucher = Some(s.draw_voucher(false, rng));
@@ -429,6 +459,27 @@ impl State {
 
     pub fn step(&mut self, action: Action, rng: &mut impl Rng) -> Check {
         self.check(action)?;
+        self.events.clear();
+        let (dollars, levels) = (self.dollars, self.levels);
+        self.apply(action, rng);
+        for hand in HandKind::ALL {
+            let level = self.levels.0[hand as usize];
+            if level != levels.0[hand as usize] {
+                self.events.push(Event::LevelChanged { hand, level });
+            }
+        }
+        if self.dollars != dollars {
+            self.events.push(Event::DollarsChanged(self.dollars - dollars));
+        }
+        match self.phase {
+            Phase::Won => self.events.push(Event::Won),
+            Phase::Lost => self.events.push(Event::Lost),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, action: Action, rng: &mut impl Rng) {
         match action {
             Action::PlayBlind => self.start_round(rng),
             Action::SkipBlind => self.skip_blind(rng),
@@ -443,7 +494,7 @@ impl State {
                 let offer = self.shop.remove(i as usize);
                 self.dollars -= self.item_cost(&offer);
                 match offer.item {
-                    Item::Card(c) => self.deck.insert(0, c),
+                    Item::Card(c) => self.add_to_deck(c),
                     Item::Consumable(c) => self.consumables.push(c),
                 }
             }
@@ -480,7 +531,7 @@ impl State {
             }
             Action::PickFromPack { index, targets } => {
                 match self.pack.remove(index as usize) {
-                    Item::Card(c) => self.deck.insert(0, c),
+                    Item::Card(c) => self.add_to_deck(c),
                     Item::Consumable(c) => self.use_consumable(c, targets, rng),
                 }
                 self.pack_choices -= 1;
@@ -502,7 +553,13 @@ impl State {
                 self.release(c);
             }
         }
-        Ok(())
+    }
+
+    /// 新的游戏牌放到牌库底
+    fn add_to_deck(&mut self, card: Card) {
+        self.deck.insert(0, card);
+        self.known_bottom += 1;
+        self.events.push(Event::CardAdded(card));
     }
 
     // ------------------------------------------------------------ 选盲注
@@ -510,13 +567,16 @@ impl State {
     fn enter_blind_select(&mut self, rng: &mut impl Rng) {
         self.phase = Phase::BlindSelect;
         if !self.orbital.iter().any(|(a, _)| *a == self.ante) {
-            let choices: Vec<HandKind> =
-                HAND_PAIRS_ORDER.into_iter().filter(|&h| self.visible[h as usize]).collect();
-            let hands = std::array::from_fn(|_| choices[rng.pick("orbital", choices.len()) - 1]);
+            let hands = std::array::from_fn(|_| self.draw_orbital(rng));
             self.orbital.push((self.ante, hands));
         }
         self.run_money_tags();
         self.run_blind_tags(rng);
+    }
+
+    pub(crate) fn draw_orbital(&self, rng: &mut impl Rng) -> HandKind {
+        let choices: Vec<HandKind> = HAND_PAIRS_ORDER.into_iter().filter(|&h| self.visible[h as usize]).collect();
+        choices[rng.pick("orbital", choices.len()) - 1]
     }
 
     fn skip_blind(&mut self, rng: &mut impl Rng) {
@@ -537,10 +597,13 @@ impl State {
             self.tags.retain(|t| t.kind != TagKind::Double);
         }
         self.tags.extend(std::iter::repeat_n(tag, copies + 1));
+        self.events.push(Event::TagGained(tag.kind));
     }
     fn take_tag(&mut self, kinds: &[TagKind]) -> Option<Tag> {
         let i = self.tags.iter().position(|t| kinds.contains(&t.kind))?;
-        Some(self.tags.remove(i))
+        let tag = self.tags.remove(i);
+        self.events.push(Event::TagUsed(tag.kind));
+        Some(tag)
     }
 
     /// 拿到后立刻给钱或升级的标签
@@ -596,15 +659,22 @@ impl State {
         self.discards_used = 0;
         self.reroll_increase = 0;
         self.update_reroll_cost();
-        self.set_blind(self.upcoming(self.next_blind));
+        let blind = self.upcoming(self.next_blind);
+        self.set_blind(blind);
+        self.events.push(Event::BlindStarted { blind, target: self.target });
         self.shuffle_deck(Key::at("nr", self.ante), rng);
         self.draw_to_hand(rng);
     }
 
+    /// 现在开打这个盲注的目标分
+    pub fn target_for(&self, blind: Blind) -> f64 {
+        let amount = BLIND_AMOUNTS[self.ante.clamp(0, WIN_ANTE as i32) as usize];
+        amount * BLIND_MULT[blind as usize] * self.score_scale
+    }
+
     pub fn set_blind(&mut self, blind: Blind) {
         self.blind = Some(BlindState::new(blind));
-        let amount = BLIND_AMOUNTS[self.ante.clamp(0, WIN_ANTE as i32) as usize];
-        self.target = amount * BLIND_MULT[blind as usize] * self.score_scale;
+        self.target = self.target_for(blind);
         self.fish_ready = false;
         match blind {
             Blind::TheWater => self.discards_left = 0,
@@ -656,8 +726,10 @@ impl State {
                 Some(Blind::TheFish) => self.fish_ready,
                 _ => false,
             };
+            card.hidden = card.face_down;
             self.hand.push(card);
         }
+        self.known_bottom = self.known_bottom.min(self.deck.len());
         if count > 0 {
             sort_hand(&mut self.hand);
         }
@@ -682,7 +754,7 @@ impl State {
         for card in self.take_from_hand(set) {
             if card.seal == Some(Seal::Purple) && !card.debuffed && self.consumables.len() < self.consumable_slots {
                 let tarot = self.draw_tarot("Tarot8ba", rng);
-                self.consumables.push(tarot);
+                self.receive(tarot);
             }
             self.discard.push(Card { face_down: false, ..card });
         }
@@ -713,6 +785,7 @@ impl State {
         for c in &mut played {
             c.played_this_ante = true;
             c.face_down = false;
+            c.hidden = false;
         }
         self.hands_left -= 1;
 
@@ -721,7 +794,9 @@ impl State {
             self.fish_ready = true;
         }
         if blind.blind == Blind::TheHook {
-            let set = hook_discards(&self.hand, rng).into_iter().fold(0, |s, i| s | 1 << i);
+            let chosen = hook_discards(&self.hand, rng);
+            self.events.push(Event::HookDiscarded(chosen.len()));
+            let set = chosen.into_iter().fold(0, |s, i| s | 1 << i);
             self.throw_away(set, rng);
         }
         let mut planets = vec![];
@@ -740,8 +815,15 @@ impl State {
         self.chips += result.total();
         self.total_hands_played += 1;
         self.hands_played += 1;
-        let survivors = played.iter().enumerate().filter(|(i, _)| result.shattered >> i & 1 == 0);
-        self.discard.extend(survivors.map(|(_, c)| *c));
+        let Score { hand, chips, mult, .. } = result;
+        self.events.push(Event::HandScored { hand, chips, mult, score: result.total() });
+        for (i, &card) in played.iter().enumerate() {
+            if result.shattered >> i & 1 == 1 {
+                self.events.push(Event::CardDestroyed(card));
+            } else {
+                self.discard.push(card);
+            }
+        }
 
         if self.chips >= self.target || self.hands_left < 1 { self.end_round(rng) } else { self.draw_to_hand(rng) }
     }
@@ -791,11 +873,15 @@ impl State {
             self.hand_size += 1;
         }
         self.blind = None;
-        self.each_card(|c| c.debuffed = false);
+        self.each_card(|c| {
+            c.debuffed = false;
+            c.hidden = false;
+        });
 
         self.shuffle_deck(Key::at("cashout", self.ante), rng);
         self.reset_counts();
         self.dollars += income;
+        self.events.push(Event::BlindDefeated { blind, income });
         self.chips = 0.0;
         self.next_blind = match self.next_blind {
             Slot::Small => Slot::Big,
@@ -959,6 +1045,7 @@ impl State {
         }
         self.pack_choices = 0;
         // 从左到右逐张放到牌库底
+        self.known_bottom += self.hand.len();
         self.deck.splice(0..0, self.hand.drain(..).rev());
         if self.pack_from_tag {
             self.phase = Phase::BlindSelect;
@@ -982,7 +1069,12 @@ impl State {
     }
     fn create(&mut self, c: Consumable) {
         self.mark(c);
+        self.receive(c);
+    }
+    /// 效果生成的消耗牌进槽位
+    fn receive(&mut self, c: Consumable) {
         self.consumables.push(c);
+        self.events.push(Event::ConsumableCreated(c));
     }
     fn free_slots(&self) -> usize {
         self.consumable_slots.saturating_sub(self.consumables.len())
@@ -1003,11 +1095,22 @@ impl State {
     fn whole_hand(&self) -> CardSet {
         CardSet::MAX >> (64 - self.hand.len())
     }
-    /// 修改几张手牌，然后重算是否失效
+    /// 摧毁几张手牌
+    fn destroy(&mut self, set: CardSet) {
+        for card in self.take_from_hand(set) {
+            self.events.push(Event::CardDestroyed(card));
+        }
+    }
+    fn add_to_hand(&mut self, card: Card) {
+        self.hand.push(card);
+        self.events.push(Event::CardAdded(card));
+    }
+    /// 修改几张手牌，然后重算是否失效。改牌时会翻面，或在牌库界面里看得出来，所以暗牌随之公开（MECHANICS“看得到什么”）
     fn change_targets(&mut self, set: CardSet, mut f: impl FnMut(&mut Card)) {
         let blind = self.blind.map(|b| b.blind);
         for i in positions(set) {
             f(&mut self.hand[i]);
+            self.hand[i].hidden = false;
             if let Some(b) = blind {
                 self.hand[i].update_debuff(b);
             }
@@ -1021,9 +1124,7 @@ impl State {
             (Tarot::Strength, Targets::Set(set)) => {
                 self.change_targets(set, |c| c.rank = if c.rank == 14 { 2 } else { c.rank + 1 })
             }
-            (Tarot::TheHangedMan, Targets::Set(set)) => {
-                self.take_from_hand(set);
-            }
+            (Tarot::TheHangedMan, Targets::Set(set)) => self.destroy(set),
             (_, Targets::Set(set)) => {
                 if let Some(e) = TAROT_ENHANCEMENT[i] {
                     self.change_targets(set, |c| c.enhance(e));
@@ -1037,13 +1138,13 @@ impl State {
             (Tarot::TheEmperor, _) => {
                 for _ in 0..self.free_slots().min(EMPEROR_CARDS as usize) {
                     let c = self.draw_tarot("Tarotemp", rng);
-                    self.consumables.push(c);
+                    self.receive(c);
                 }
             }
             (Tarot::TheHighPriestess, _) => {
                 for _ in 0..self.free_slots().min(PRIESTESS_CARDS as usize) {
                     let c = self.draw_planet("Planetpri", rng);
-                    self.consumables.push(c);
+                    self.receive(c);
                 }
             }
             _ => {} // Temperance 按小丑卖价给钱，这里总是 $0
@@ -1056,6 +1157,7 @@ impl State {
             self.hand.swap(change, copy_from);
         }
         let (left, right) = (change.min(copy_from), change.max(copy_from));
+        self.hand[right].hidden = false;
         let (old, source) = (self.hand[left], self.hand[right]);
         self.hand[left] = Card {
             id: old.id,
@@ -1080,10 +1182,12 @@ impl State {
                 self.change_targets(set, |c| c.edition = edition);
             }
             (Spectral::Cryptid, Targets::Set(set)) => {
-                let source = self.hand[set.trailing_zeros() as usize];
+                let source = &mut self.hand[set.trailing_zeros() as usize];
+                source.hidden = false; // 复制出来的牌正面朝上
+                let source = *source;
                 for _ in 0..CRYPTID_CARDS {
                     let id = self.new_id();
-                    self.hand.push(Card { id, origin: source.suit, face_down: false, ..source });
+                    self.add_to_hand(Card { id, origin: source.suit, face_down: false, ..source });
                 }
             }
             (Spectral::Sigil, _) => {
@@ -1100,13 +1204,13 @@ impl State {
                 order.sort_by_key(|&i| self.hand[i].id);
                 rng.shuffle(&mut order, "immolate");
                 let set = order.iter().take(IMMOLATE_CARDS as usize).fold(0, |s, i| s | 1 << i);
-                self.take_from_hand(set);
+                self.destroy(set);
                 self.dollars += IMMOLATE_DOLLARS;
             }
             (Spectral::Familiar | Spectral::Grim | Spectral::Incantation, _) => {
                 let mut order: Vec<usize> = (0..self.hand.len()).collect();
                 order.sort_by_key(|&i| self.hand[i].id);
-                self.hand.remove(order[rng.pick("random_destroy", order.len()) - 1]);
+                self.destroy(1 << order[rng.pick("random_destroy", order.len()) - 1]);
                 let count = match s {
                     Spectral::Familiar => FAMILIAR_CARDS,
                     Spectral::Grim => GRIM_CARDS,
@@ -1125,7 +1229,7 @@ impl State {
                     if let Some(b) = self.blind {
                         card.update_debuff(b.blind);
                     }
-                    self.hand.push(card);
+                    self.add_to_hand(card);
                 }
             }
             _ => unreachable!("check_use 已排除"),
@@ -1142,6 +1246,7 @@ impl State {
     fn shuffle_deck(&mut self, key: impl Into<Key>, rng: &mut impl Rng) {
         self.deck.sort_by_key(|c| c.id);
         rng.shuffle(&mut self.deck, key);
+        self.known_bottom = 0;
     }
 
     fn draw_tarot(&mut self, key: &'static str, rng: &mut impl Rng) -> Consumable {
@@ -1170,7 +1275,7 @@ impl State {
         self.in_play >> c.index() & 1 == 0
     }
 
-    fn draw_voucher(&self, from_tag: bool, rng: &mut impl Rng) -> Voucher {
+    pub(crate) fn draw_voucher(&self, from_tag: bool, rng: &mut impl Rng) -> Voucher {
         let key = if from_tag { "Voucher_fromtag".into() } else { Key::at("Voucher", self.ante) };
         let i = pick_available(key, Voucher::ALL.len(), Voucher::Blank as usize, rng, |i| {
             let v = Voucher::ALL[i];

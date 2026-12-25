@@ -40,6 +40,8 @@ maturin develop --release -m py/Cargo.toml
 pytest
 ```
 
+原版驱动的测试约 2 分钟。拆成几组同时跑只要半分钟，例如 `pytest tests/test_oracle.py -k settled`。
+
 依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。
 
 ## 重新导出数值表

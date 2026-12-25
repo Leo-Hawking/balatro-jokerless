@@ -1,1 +1,1 @@
-先读 [docs/PLAN.md](docs/PLAN.md)，遵守第 2 节。
+Read [docs/PLAN.md](docs/PLAN.md) first, and follow its section 2 and [docs/WORKFLOW.md](docs/WORKFLOW.md).

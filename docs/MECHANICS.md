@@ -1,144 +1,144 @@
-# 机制清单
+# Mechanics
 
-依据 1.0.1o-FULL 源码。位置写成 `文件:行号`，相对 `vendor/balatro_src/`；只写位置和结论，不贴原版代码。
+Based on the 1.0.1o-FULL source. Locations are written as `file:line`, relative to `vendor/balatro_src/`. Only locations and conclusions are given; no original code is quoted.
 
-文件简写：`SE` = functions/state_events.lua，`CE` = functions/common_events.lua，`MF` = functions/misc_functions.lua，`BC` = functions/button_callbacks.lua，`UI` = functions/UI_definitions.lua。
+File abbreviations: `SE` = functions/state_events.lua, `CE` = functions/common_events.lua, `MF` = functions/misc_functions.lua, `BC` = functions/button_callbacks.lua, `UI` = functions/UI_definitions.lua.
 
-状态：**已确认**（与 PLAN 预期一致）、**已修正**（与预期不同，或原先未定，以源码为准）、**已补充**（预期正确，但源码里还有会影响结果的细节）。
+Statuses: **Confirmed** (matches the expectation in PLAN), **Corrected** (differs from the expectation, or was undecided; the source is authoritative), **Extended** (the expectation is right, but the source has further details that affect results).
 
-结论来自读源码。已经和原版逐手对照过的：“计分”一节全部，以及第 3、5、6 条和第 8、10、11 条里与出牌计分有关的部分（100 万手零差异，`tests/test_scoring.py`）；第 19 条单独实测过。其余在 M4 整局回放时对照。
+The conclusions come from reading the source. Compared with the original hand by hand: the whole "Scoring" section, and the parts of items 3, 5, 6, 8, 10 and 11 that concern scoring a play (1 million hands with zero differences, `tests/test_scoring.py`). Item 19 was measured separately. The rest was compared in the M4 full-game replays.
 
-## 待核细节（PLAN 7.2 节）
+## Details to verify (PLAN section 7.2)
 
-| # | 要确认的事 | 状态 | 源码位置 | 结论 |
+| # | To confirm | Status | Source location | Conclusion |
 |---|---|---|---|---|
-| 1 | Black Hole 会不会出现 | 已修正 | CE:2088、CE:2022 | **不会，概率是 0。** 黑洞的判定整个包在“灵魂没有被禁用”的条件里，而挑战禁用了灵魂。黑洞在普通抽取里也总是不可用。`soul_*` 随机流因此从不前进 |
-| 2 | 同一商店连开两个包，手牌怎么发 | 已确认 | BC:2592、cardarea.lua:34、cardarea.lua:77 | 开包结束时手牌按从左到右逐张放到牌库底，不重新洗牌，下一包接着往下抽。洗牌只发生在开局、结算领钱（BC:2918）和回合开始（SE:344）。所以手牌的排列顺序会影响之后抽到什么 |
-| 3 | The Hook 何时弃牌 | 已确认 | SE:488、blind.lua:466 | 计分之前。先把出的牌移走，再从剩下的手牌随机弃最多 2 张 |
-| 4 | 被 The Hook 弃掉的紫封牌 | 已确认 | blind.lua:482、SE:400、card.lua:2254 | 照样生成塔罗牌，需要空槽位，牌未失效 |
-| 5 | The Arm 何时降级 | 已确认 | SE:614、SE:640、blind.lua:550 | 计分之前降 1 级，当手就用降级后的数值。最低降到 1 级 |
-| 6 | 失效的牌 | 已补充 | MF:522、card.lua:4064、blind.lua:626 | 仍参与牌型判断；失效的万能牌只算原花色。另外，万能牌会被任意一个花色 Boss 判为失效；石头牌不会被花色 Boss 和 The Plant 判为失效 |
-| 7 | The Pillar 怎么算“打出过” | 已补充 | SE:481、SE:266、blind.lua:634 | 陪打的牌也算。标记在打败 Boss 后清除。失效判定在盲注开始时做，本回合里新打出的牌不会当场失效。复制牌（Death、Cryptid）会连标记一起复制 |
-| 8 | 红封的范围 | 已确认 | SE:669、SE:813、SE:192、card.lua:984、card.lua:1068 | 计分牌、手里的钢铁牌、回合结束的黄金牌都重复一次。幸运牌每次触发重新判定。玻璃牌只判定一次（SE:961） |
-| 9 | 利息按哪个时刻的钱算 | 已确认 | SE:222、SE:1191 | 黄金牌的钱先到账。盲注奖金和剩余出牌的钱不计入利息基数 |
-| 10 | The Ox 的“最常用牌型” | 已修正 | SE:129、blind.lua:560 | 只在**打败 Boss 时**更新，整个底注不变；从未更新过时是 High Card。次数相同时，取遍历顺序里**最后**一个（原版比较用的变量没有更新，牌型大小不起作用），遍历顺序见第 19 条。触发时在计分前把资金设为 0，负数也会变成 0；当手计分得到的钱之后才到账 |
-| 11 | The Tooth 能否把钱扣成负数 | 已确认 | blind.lua:497 | 能。每张打出的牌扣 $1，陪打的也算 |
-| 12 | Boss 怎么抽 | 已确认 | CE:2338 | 在可用的 Boss 里只留出现次数最少的，按名称排序后均匀抽。被重掷掉的算出现过。第八底注第一次重掷必定换成另一个终局 Boss；用 Retcon 再重掷，两个次数相同，重新各 50% |
-| 13 | Hieroglyph 和 Petroglyph 减底注后 | 已修正 | card.lua:1957、CE:191、blind.lua:107、SE:111 | 底注立即减 1，之后开始的盲注按新底注算目标分（底注 0 及以下是 100 基数）。已经抽好的 Boss 和两个标签不变。一局因此多打一轮三个盲注。**已经到底注 8 才买（包括打败底注 7 的 Boss 之后那个商店），已抽出的终局 Boss 会跟着留在底注 7，打败它不算赢，底注 8 还要再打一次终局 Boss** |
-| 14 | 商店和槽位里已有的牌 | 已确认 | card.lua:350、card.lua:4742、CE:1987 | 只要同名的牌还存在就不会再出现，范围包括商店、槽位、同一个包里已生成的牌，以及正在使用、还没消失的那张。The Fool 和蓝封指定了具体的牌，不受限制 |
-| 15 | Telescope 在次数相同时选哪个 | 已确认 | card.lua:1737、globals.lua:487 | 选牌型更大的，和 The Ox 的规则不同。一手都没打过时按普通方式抽 |
-| 16 | 标签何时生效 | 已补充 | BC:2773、game.lua:3094、game.lua:3162、game.lua:3215、tag.lua:117 | 与预期一致。补充：Coupon 只免单卡和卡包的初始货，不免优惠券和重置后的牌；同一个商店里 Coupon、D6 各只生效一个，多的留到下个商店；D6 让重置从 $0 起、每次仍加 $1；Investment 在打败 Boss 的结算时给 $25，不计入利息基数 |
-| 17 | 优惠券解锁 | 已确认 | CE:1988 | 没解锁的不会出现；二级券还要求先买一级券。原版驱动按全部解锁处理 |
-| 18 | 开局参数 | 已确认 | MF:1868、`tables/challenge.json` | 与预期一致，小丑槽位是 0 |
-| 19 | 用到 `pairs` 遍历的地方 | 已修正 | SE:131、UI:1511 | 只有两处影响结果：The Ox 的平局，和 Orbital 标签的候选牌型顺序。两处遍历的都是牌型表。详见下文 |
-| 20 | 牌组被删光后何时判负 | 已确认 | game.lua:3056、SE:92 | 下一个盲注抽不到牌时。中间的商店仍可补牌 |
-| 21 | 优惠券何时生效 | 已确认 | card.lua:1880 | 买下立即生效。打折会当场改掉商店里已有牌的价格和槽位里牌的卖价；重置降价会改当前重置价格；Hone 只影响之后生成的牌 |
-| 22 | 买 Overstock 时补几张 | 已确认 | CE:1097 | 所有空格一起补满 |
-| 23 | 新买的游戏牌放在牌库哪里 | 已确认 | BC:2427、BC:2224、cardarea.lua:34 | 牌库底。从标准包拿的也一样 |
+| 1 | Whether Black Hole can appear | Corrected | CE:2088, CE:2022 | **No, the probability is 0.** The Black Hole check sits entirely inside the condition "The Soul is not banned", and the challenge bans The Soul. Black Hole is also always unavailable in ordinary draws. The `soul_*` random streams therefore never advance |
+| 2 | How hands are dealt when two packs are opened in one shop | Confirmed | BC:2592, cardarea.lua:34, cardarea.lua:77 | When a pack closes, the hand goes to the bottom of the deck one card at a time from left to right, without a reshuffle, and the next pack continues drawing. Shuffles happen only at the start of the run, at cash-out (BC:2918) and at the start of a round (SE:344). The order of the hand therefore affects what is drawn later |
+| 3 | When The Hook discards | Confirmed | SE:488, blind.lua:466 | Before scoring. The played cards are moved away first, then up to 2 random cards are discarded from the rest of the hand |
+| 4 | A Purple Seal card discarded by The Hook | Confirmed | blind.lua:482, SE:400, card.lua:2254 | Still creates a Tarot card, provided there is a free slot and the card is not debuffed |
+| 5 | When The Arm lowers the level | Confirmed | SE:614, SE:640, blind.lua:550 | One level before scoring; the current hand already uses the lowered values. The minimum is level 1 |
+| 6 | Debuffed cards | Extended | MF:522, card.lua:4064, blind.lua:626 | Still count for hand detection; a debuffed Wild card has only its base suit. In addition, every suit-debuffing Boss debuffs Wild cards, while Stone cards are not debuffed by suit Bosses or The Plant |
+| 7 | What The Pillar counts as "played" | Extended | SE:481, SE:266, blind.lua:634 | Non-scoring cards that were played count too. The mark is cleared after beating the Boss. Debuffs are decided when the blind starts, so a card first played this round is not debuffed on the spot. Copies (Death, Cryptid) copy the mark as well |
+| 8 | Scope of the Red Seal | Confirmed | SE:669, SE:813, SE:192, card.lua:984, card.lua:1068 | Scoring cards, Steel cards in hand and Gold cards at the end of the round all repeat once. Lucky cards roll again on each trigger. Glass cards are checked only once (SE:961) |
+| 9 | Which money interest is based on | Confirmed | SE:222, SE:1191 | Gold card money arrives first. The blind reward and money for remaining hands do not count towards the interest base |
+| 10 | The Ox's "most played hand" | Corrected | SE:129, blind.lua:560 | Updated only **when a Boss is beaten** and constant for the whole Ante; High Card until the first update. On a tie it takes the **last** one in iteration order (the variable used for comparison is never updated in the original, so hand rank plays no role); for the iteration order see item 19. When triggered, money is set to 0 before scoring, even if it was negative; money earned while scoring that hand arrives afterwards |
+| 11 | Whether The Tooth can push money below zero | Confirmed | blind.lua:497 | Yes. $1 per card played, including non-scoring cards |
+| 12 | How the Boss is drawn | Confirmed | CE:2338 | Keep only the available Bosses that have appeared least, sort by name and draw uniformly. A rerolled Boss counts as having appeared. The first reroll in Ante 8 always gives the other showdown Boss; after another reroll with Retcon both counts are equal and it is 50% each again |
+| 13 | After Hieroglyph and Petroglyph lower the Ante | Corrected | card.lua:1957, CE:191, blind.lua:107, SE:111 | The Ante drops by 1 at once, and blinds started afterwards use the new Ante for the target (base 100 at Ante 0 and below). The Boss and the two tags already drawn stay. The run therefore gets one more round of three blinds. **If it is bought only at Ante 8 (including the shop right after beating the Ante 7 Boss), the showdown Boss already drawn stays with Ante 7. Beating it does not win, and Ante 8 needs another showdown Boss** |
+| 14 | Cards already in the shop or slots | Confirmed | card.lua:350, card.lua:4742, CE:1987 | As long as a card of the same name exists it does not appear again. This covers the shop, the slots, cards already generated in the same pack, and the card that is being used and has not disappeared yet. The Fool and Blue Seals name a specific card and are not restricted |
+| 15 | Which hand Telescope picks on a tie | Confirmed | card.lua:1737, globals.lua:487 | The higher-ranking hand, unlike The Ox. If no hand has been played yet, it draws the normal way |
+| 16 | When tags take effect | Extended | BC:2773, game.lua:3094, game.lua:3162, game.lua:3215, tag.lua:117 | As expected. In addition: Coupon makes only the initial single cards and packs free, not vouchers or rerolled cards; only one Coupon and one D6 take effect per shop, and extras wait for the next shop; D6 starts rerolls at $0, still adding $1 each time; Investment gives $25 at cash-out after beating the Boss and does not count towards the interest base |
+| 17 | Voucher unlocks | Confirmed | CE:1988 | Locked vouchers do not appear, and tier-2 vouchers also require buying tier 1 first. The original-game driver treats everything as unlocked |
+| 18 | Starting parameters | Confirmed | MF:1868, `tables/challenge.json` | As expected; there are 0 Joker slots |
+| 19 | Places that iterate with `pairs` | Corrected | SE:131, UI:1511 | Only two affect results: ties for The Ox, and the order of candidate hands for the Orbital Tag. Both iterate over the poker hand table. Details below |
+| 20 | When a fully deleted deck loses | Confirmed | game.lua:3056, SE:92 | When the next blind cannot draw any card. A shop in between can still add cards |
+| 21 | When vouchers take effect | Confirmed | card.lua:1880 | Immediately on purchase. Discounts change the prices of cards already in the shop and the sell value of cards in the slots at once; reroll vouchers change the current reroll price; Hone affects only cards generated later |
+| 22 | How many cards are added when buying Overstock | Confirmed | CE:1097 | All empty positions are filled at once |
+| 23 | Where a newly bought playing card goes in the deck | Confirmed | BC:2427, BC:2224, cardarea.lua:34 | The bottom of the deck. Cards taken from a Standard pack too |
 
-## 整局流程里容易写错的细节
+## Details of the full flow that are easy to get wrong
 
-| 事项 | 源码位置 | 结论 |
+| Topic | Source location | Conclusion |
 |---|---|---|
-| 输掉底注 8 的 Boss | SE:113 | 原版先把“已获胜”设为真，再判输。所以要先看是否判输，再看获胜标记 |
-| 手牌顺序 | CE:419、card.lua:950 | 每次从牌库抽牌后重排：点数从大到小，同点数按黑桃、红桃、梅花、方片，再相同时比牌刚创建时的花色，最后旧牌在前。石头牌排在最后。原版比新旧时还掺入了全局编号，两张牌的编号差超过约 16 万时会压过“刚创建时的花色”；一整局只用掉约 1 万个，碰不到。没抽牌就不重排；幻灵牌新加的牌放在最右 |
-| 牌的移动 | cardarea.lua:33、cardarea.lua:77 | 进牌库都放到牌库底；从牌库顶抽。弃牌堆从最后一张开始逐张放回牌库底 |
-| 加强化会清掉“本底注打出过” | card.lua:277 | 用塔罗牌加强化后，The Pillar 不再让这张牌失效。改花色、点数、蜡封、版本不影响 |
-| Death 与 Cerulean Bell | CE:2161 | 被改的牌会一起复制“强制选中”，两张都必须打出；被改的牌自己原有的标记也保留 |
-| “在场”的消耗牌 | card.lua:350、card.lua:4741 | 创建时记为在场；消失时，只要槽位里没有同名的就取消，不看商店和卡包。所以槽位里的重复牌用掉后，商店里那张会被当成不在场 |
-| 星球牌抽空 | CE:2042 | 9 到 12 种都在场时固定给 Pluto，仍消耗一次随机流 |
-| 买下任何优惠券 | card.lua:1850 | 本底注的固定优惠券随之作废，即使买的是 Voucher 标签多给的那张 |
-| 消耗牌里的强制选中 | cardarea.lua:201 | 不用选牌的消耗牌不受 Cerulean Bell 影响 |
-| 手牌被消耗牌清空 | game.lua:2546、game.lua:3057 | 牌库有牌就补抽；牌库也空时立即判输 |
-| Fool | card.lua:1373、MF:1219 | 复制的是使用 Fool 之前最后用过的塔罗牌或星球牌；用完后“最后使用”变成 Fool，所以不能连用两次 |
+| Losing to the Ante 8 Boss | SE:113 | The original sets "won" to true first and only then decides that the game is lost. So check for a loss before looking at the won flag |
+| Hand order | CE:419, card.lua:950 | Re-sorted after every draw from the deck: rank from high to low, then Spades, Hearts, Clubs, Diamonds, then the suit the card was created with, and finally older cards first. Stone cards go last. When comparing age, the original also mixes in a global number; if two cards differ by more than about 160,000 it would outweigh the original suit, but a full game uses only about 10,000, so it never happens. Without a draw there is no re-sort; cards added by Spectral cards go to the far right |
+| Moving cards | cardarea.lua:33, cardarea.lua:77 | Cards entering the deck go to the bottom; draws come from the top. The discard pile returns to the bottom of the deck one card at a time, starting with the last |
+| Enhancing clears "played this Ante" | card.lua:277 | After a Tarot card enhances a card, The Pillar no longer debuffs it. Changing suit, rank, seal or edition has no such effect |
+| Death and Cerulean Bell | CE:2161 | The changed card also copies "forced selection", so both cards must be played; the changed card keeps any mark it already had |
+| Consumables that are "present" | card.lua:350, card.lua:4741 | Marked present on creation. On disappearing, the mark is removed unless the slots hold another of the same name; the shop and packs are not checked. So after using a duplicate from the slots, the copy in the shop counts as absent |
+| Running out of Planet cards | CE:2042 | When all 9 to 12 kinds are present, Pluto is given, still advancing the random stream once |
+| Buying any voucher | card.lua:1850 | This Ante's fixed voucher is cancelled, even if the one bought was the extra from a Voucher Tag |
+| Forced selection and consumables | cardarea.lua:201 | Consumables that need no targets are not affected by Cerulean Bell |
+| Hand emptied by a consumable | game.lua:2546, game.lua:3057 | If the deck has cards, draw again; if the deck is empty too, the game is lost at once |
+| Fool | card.lua:1373, MF:1219 | Copies the last Tarot or Planet card used before the Fool. Afterwards "last used" becomes the Fool, so it cannot be used twice in a row |
 
-## 自动出牌顺序
+## Automatic play order
 
-PLAN 6.4 节的规则：每张计分牌把倍率 m 变成 a·m + b，按 b/(a−1) 从大到小、从左往右排，a = 1 的放最左。实现在 `engine/src/score.rs` 的 `play_order`，补充三点：
+The rule from PLAN section 6.4: each scoring card turns the multiplier m into a·m + b; sort by b/(a−1) from high to low, left to right, with a = 1 leftmost. It is implemented as `play_order` in `engine/src/score.rs`, with three additions:
 
-- 幸运牌的 +20 倍率按期望值算。
-- 失效的牌没有倍率效果，按 a = 1 处理。
-- 背面朝下的牌也按 a = 1 处理，彼此保持手里的次序。否则排好的顺序会透露牌面。
+- The +20 Mult of Lucky cards counts at its expected value.
+- Debuffed cards have no multiplier effect and are treated as a = 1.
+- Face-down cards are also treated as a = 1 and keep their order in the hand. Otherwise the sorted order would reveal them.
 
-## 计分
+## Scoring
 
-顺序固定，每一步都是双精度浮点运算，先后次序会影响最后一位。
+The order is fixed. Every step uses double-precision floating point, so the order affects the last digit.
 
-| 步骤 | 源码位置 | 结论 |
+| Step | Source location | Conclusion |
 |---|---|---|
-| 1. 出牌时 | SE:488、blind.lua:464 | The Tooth 每张牌扣 $1。The Hook 从剩下的手牌里抽最多 2 张弃掉，用 `hook` 流，每张前进一次；候选牌按创建序号排 |
-| 2. 判断牌型 | MF:376、SE:540 | 石头牌没有点数和花色。同花和顺子必须正好 5 张。A 可以当 1 也可以当 14，不能绕回 |
-| 3. 计分牌 | SE:583 | 组成牌型的牌，加上所有石头牌，从左到右计分。High Card 只算点数最大的一张；全是石头牌时也是 High Card |
-| 4. Boss 判定 | SE:614、blind.lua:519 | The Psychic 不足 5 张、The Eye 重复牌型、The Mouth 换牌型：得 0 分，之后的步骤全部跳过。The Arm 在这里降级，The Ox 在这里清空资金 |
-| 5. 基础值 | SE:640、CE:464 | 筹码和倍率按当前等级算 |
-| 6. The Flint | blind.lua:510 | 基础筹码和基础倍率各自减半，四舍五入，倍率最低为 1 |
-| 7. 每张计分牌 | SE:704、CE:580 | 失效的牌跳过。否则依次：加筹码，加倍率，给钱，乘倍率（玻璃），再算版本。红封让整套再来一次 |
-| 8. 幸运牌 | card.lua:984、card.lua:1068 | 每次触发先抽 `lucky_mult`（小于 1/5 时 +20 倍率），再抽 `lucky_money`（小于 1/15 时 +$20）。金封 $3 |
-| 9. 手里的牌 | SE:813、card.lua:1011 | 从左到右，没失效的钢铁牌乘 1.5，带红封再乘一次 |
-| 10. Observatory | card.lua:2295 | 槽位里每张对应牌型的星球牌乘 1.5，在手牌之后 |
-| 11. 玻璃牌 | SE:961 | 每张没失效的计分玻璃牌抽一次 `glass`，小于 1/4 就碎。不受红封影响 |
-| 12. 得分 | SE:1049 | 筹码乘倍率，向下取整 |
+| 1. On play | SE:488, blind.lua:464 | The Tooth takes $1 per card. The Hook discards up to 2 cards from the rest of the hand using the `hook` stream, advancing once per card; candidates are ordered by creation number |
+| 2. Hand detection | MF:376, SE:540 | Stone cards have no rank or suit. Flushes and Straights need exactly 5 cards. An Ace can be 1 or 14, without wrapping around |
+| 3. Scoring cards | SE:583 | The cards that form the hand plus all Stone cards, scored left to right. High Card scores only the highest rank; an all-Stone play is also High Card |
+| 4. Boss check | SE:614, blind.lua:519 | The Psychic with fewer than 5 cards, a repeated hand against The Eye, a different hand against The Mouth: 0 points and all later steps are skipped. The Arm lowers the level here, and The Ox wipes out the money here |
+| 5. Base values | SE:640, CE:464 | Chips and Mult at the current level |
+| 6. The Flint | blind.lua:510 | Base chips and base Mult are each halved and rounded; Mult is at least 1 |
+| 7. Each scoring card | SE:704, CE:580 | Debuffed cards are skipped. Otherwise, in order: add chips, add Mult, give money, multiply Mult (Glass), then the edition. A Red Seal repeats the whole sequence |
+| 8. Lucky cards | card.lua:984, card.lua:1068 | Each trigger first draws `lucky_mult` (+20 Mult below 1/5), then `lucky_money` (+$20 below 1/15). Gold Seal gives $3 |
+| 9. Cards in hand | SE:813, card.lua:1011 | Left to right, each Steel card that is not debuffed gives X1.5, once more with a Red Seal |
+| 10. Observatory | card.lua:2295 | X1.5 for each Planet card in the slots that matches the hand, after the cards in hand |
+| 11. Glass cards | SE:961 | Each scoring Glass card that is not debuffed draws `glass` once and breaks below 1/4. Red Seals have no influence |
+| 12. Score | SE:1049 | Chips times Mult, rounded down |
 
-## 第 19 条：牌型表的遍历顺序
+## Item 19: iteration order of the poker hand table
 
-- 游戏自带的 `lua51.dll` 是 **LuaJIT 2.0.5**，顺序固定，两次独立启动结果相同，记在 `tables/hand_pairs_order.json`。
-- Linux 上的 LuaJIT 2.1 **每次启动顺序都不同**。原版驱动必须把这两处改成游戏的顺序，否则同一种子会跑出不同结果。
-- 模拟器写死 `hand_pairs_order.json` 的顺序。
-- 未验证：中途退出再读档，牌型表会重建，顺序可能改变。真机抽查时每局要一次打完。
-- 随机流的 `%.13f` 舍入在两个版本里没有差异：同一个 100 万次测试在游戏的 DLL 上也零差异（`tests/test_rng.py`）。
+- The `lua51.dll` shipped with the game is **LuaJIT 2.0.5**. Its order is fixed: two independent launches gave the same result, recorded in `tables/hand_pairs_order.json`.
+- LuaJIT 2.1 on Linux uses a **different order on every launch**. The original-game driver must switch these two places to the game's order, otherwise the same seed gives different results.
+- The simulator hard-codes the order in `hand_pairs_order.json`.
+- Not verified: quitting and loading a save mid-run rebuilds the poker hand table, which may change the order. In real-game spot checks each game must be played in one go.
+- The `%.13f` rounding of random streams does not differ between the two versions: the same 1-million-call test also shows zero differences with the game's DLL (`tests/test_rng.py`).
 
-## PLAN 里没写、但会影响结果的行为
+## Behaviour not in PLAN that affects results
 
-| 事项 | 源码位置 | 结论 |
+| Topic | Source location | Conclusion |
 |---|---|---|
-| 幻灵牌进不了槽位 | CE:2082 的各调用处 | 这个模式里幻灵牌只从卡包来，选中就立即使用。槽位里只会有塔罗牌和星球牌 |
-| Familiar、Grim、Incantation、Immolate、Sigil、Ouija | card.lua:1570 | 要求手上至少有 2 张牌，否则不能用 |
-| 牌组 0 张时开塔罗包或幻灵包 | BC:2132 | 确实不能跳过。包里没有可直接用的牌时会卡死。模拟器允许跳过，见 DIVERGENCES.md |
-| Cerulean Bell 与消耗牌 | cardarea.lua:187、cardarea.lua:201 | 被强制选中的牌取消不了，所以用需要选牌的塔罗牌时，**目标也必须包含它**。只选 1 张的塔罗牌只能用在它身上 |
-| Fool、Emperor、High Priestess | card.lua:1550 | 从槽位使用时，槽位满也可以（自己先腾出一格）；从商店或卡包使用时需要空位 |
-| Illusion | UI:766 到 UI:795 | 40% 带强化；另有 20% 带版本，其中闪箔 50%、镭射 35%、多彩 15%。**不会带蜡封。** 买下后每生成一张单卡都会让 `illusion` 流前进，即使那张是塔罗牌 |
-| Hone、Glow Up | CE:2055、card.lua:1761 | 对标准包生效，对 Illusion 的版本不生效 |
-| The Psychic、The Eye 的不合规出牌 | SE:574、blind.lua:519 | 合法，得 0 分。这手仍计入牌型次数；玻璃牌不会碎，金封不给钱，The Tooth 照样扣钱 |
-| The Serpent | SE:363 | 打出或弃掉第一次之后，每次固定抽 3 张，不看手牌上限 |
-| The Fish | blind.lua:494、blind.lua:602 | 只有出牌之后补的牌背面朝下，弃牌之后补的正常 |
-| 选牌时手牌为空、牌库有牌 | game.lua:2546 | 自动再抽一次牌，不需要玩家动作 |
-| 出牌后分数已够 | game.lua:3196 | 直接结束回合，不再抽牌 |
-| Orbital 标签的牌型 | UI:1509 | 进入选盲注界面时按底注和盲注位置各抽一次并记住，Boss 位置也会消耗一次随机流；降底注后沿用旧结果 |
-| 优惠券刷新 | SE:263 | 打败 Boss 时用新底注抽下一张，每底注一张 |
-| 卖价 | card.lua:382 | 现价的一半向下取整，最低 $1 |
+| Spectral cards never enter slots | Call sites of CE:2082 | In this mode Spectral cards come only from packs and are used as soon as they are picked. Slots hold only Tarot and Planet cards |
+| Familiar, Grim, Incantation, Immolate, Sigil, Ouija | card.lua:1570 | Need at least 2 cards in hand, otherwise they cannot be used |
+| Opening an Arcana or Spectral pack with 0 cards in the deck | BC:2132 | Skipping is indeed impossible. If the pack has no card that can be used directly, the game gets stuck. The simulator allows skipping, see DIVERGENCES.md |
+| Cerulean Bell and consumables | cardarea.lua:187, cardarea.lua:201 | The forced card cannot be deselected, so a Tarot card that needs targets **must include it**. A Tarot card with exactly 1 target can only be used on it |
+| Fool, Emperor, High Priestess | card.lua:1550 | From a slot they work even with full slots (using the card frees one); from the shop or a pack they need a free slot |
+| Illusion | UI:766 to UI:795 | 40% enhanced; separately 20% with an edition, of which 50% Foil, 35% Holographic, 15% Polychrome. **Never a seal.** Once bought, every generated single card advances the `illusion` stream, even if it is a Tarot card |
+| Hone, Glow Up | CE:2055, card.lua:1761 | Affect Standard packs, but not the editions from Illusion |
+| Non-compliant plays against The Psychic and The Eye | SE:574, blind.lua:519 | Legal, scoring 0. The hand still counts towards hand counts; Glass cards do not break, Gold Seals pay nothing, and The Tooth still takes money |
+| The Serpent | SE:363 | After the first play or discard, always draws exactly 3 cards regardless of hand size |
+| The Fish | blind.lua:494, blind.lua:602 | Only cards drawn after a play are face down; those drawn after a discard are normal |
+| Empty hand with cards left in the deck | game.lua:2546 | Draws again automatically, without a player action |
+| Target reached after a play | game.lua:3196 | The round ends at once, without another draw |
+| Hand for the Orbital Tag | UI:1509 | Drawn once per Ante and blind position on entering blind select, and remembered; the Boss position also consumes the random stream. After the Ante is lowered the old results are reused |
+| Voucher refresh | SE:263 | Beating the Boss draws the next one using the new Ante, one per Ante |
+| Sell value | card.lua:382 | Half the current price, rounded down, at least $1 |
 
-## 看得到什么
+## What is visible
 
-决定 `observe()` 公开哪些内容（PLAN 6.7 节）。
+Decides what `observe()` reveals (PLAN section 6.7).
 
-| 事项 | 源码位置 | 结论 |
+| Topic | Source location | Conclusion |
 |---|---|---|
-| 牌库界面里的暗牌 | cardarea.lua:42、UI:513、UI:3264、UI:3295 | 手里的暗牌仍算“没抽到”，只另外写明有几张。所以看剩余牌库推不出暗牌是哪张 |
-| 暗牌弃掉之后 | cardarea.lua:38、SE:307 | 进弃牌堆不翻面，牌库界面里仍算没抽到，到下个回合开始才清掉标记。模拟器在回合结束时公开，中间只隔着商店，没有差别 |
-| 用塔罗牌、Sigil、Ouija 改暗牌 | card.lua:1108、card.lua:1148、card.lua:1229、card.lua:1260、card.lua:4113 | 改之前先翻面，会露出正面；翻面同时清掉暗牌标记，牌库界面里也就少了这张。算公开 |
-| 本底注的优惠券 | game.lua:3125、SE:263 | 只在商店里显示。第一个商店之前看不到；之后每次更换都紧接着开商店 |
-| Orbital 的牌型 | tag.lua:108、UI:1506 | 只有跳盲标签是 Orbital 时才显示 |
+| Face-down cards in the deck view | cardarea.lua:42, UI:513, UI:3264, UI:3295 | Face-down cards in hand still count as "not drawn", with only their number shown separately. The remaining deck therefore does not reveal which cards they are |
+| Discarding a face-down card | cardarea.lua:38, SE:307 | It goes to the discard pile without being turned over and still counts as not drawn in the deck view; the mark is cleared only when the next round starts. The simulator reveals it when the round ends. Only the shop lies in between, so there is no difference |
+| Changing face-down cards with Tarot cards, Sigil or Ouija | card.lua:1108, card.lua:1148, card.lua:1229, card.lua:1260, card.lua:4113 | Cards are turned over before the change, which shows their face. Turning over also clears the face-down mark, so the deck view has one card fewer. This counts as revealed |
+| This Ante's voucher | game.lua:3125, SE:263 | Shown only in the shop. Invisible before the first shop; afterwards every change is followed immediately by a shop |
+| Hand for the Orbital Tag | tag.lua:108, UI:1506 | Shown only when the skip tag is Orbital |
 
-## 随机流
+## Random streams
 
-名称末尾的 `N` 是当时的底注。抽到不可用的牌时，改用 `<名称>_resample2`、`_resample3` 依次重抽。
+The `N` at the end of a name is the Ante at that time. When an unavailable card is drawn, `<name>_resample2`, `_resample3` and so on are used in turn to draw again.
 
-| 用途 | 名称 |
+| Used for | Name |
 |---|---|
-| 洗牌：开局、领钱、回合开始 | `shuffle`、`cashoutN`、`nrN` |
-| Boss、标签、Orbital 牌型 | `boss`、`TagN`、`orbital` |
-| 优惠券：普通、Voucher 标签 | `VoucherN`、`Voucher_fromtag` |
-| 商店单卡：类别、塔罗、星球 | `cdtN`、`TarotshoN`、`PlanetshoN` |
-| 商店游戏牌：牌面、强化、Illusion | `frontshoN`、`EnhancedshoN`、`illusion` |
-| 商店卡包 | `shop_packN` |
-| 塔罗包、Omen Globe 判定、换成的幻灵牌 | `Tarotar1N`、`omen_globe`、`Spectralar2N` |
-| 星球包、幻灵包 | `Planetpl1N`、`SpectralspeN` |
-| 标准包：是否强化、强化、牌面、版本、蜡封、蜡封种类 | `stdsetN`、`EnhancedstaN`、`frontstaN`、`standard_editionN`、`stdsealN`、`stdsealtypeN` |
-| 紫封、Emperor、High Priestess | `Tarot8baN`、`TarotempN`、`PlanetpriN` |
-| Aura、Sigil、Ouija、Immolate | `aura`、`sigil`、`ouija`、`immolate` |
-| Familiar、Grim、Incantation | `random_destroy`、`familiar_create`、`grim_create`、`incantation_create`、`spe_card` |
-| 幸运牌倍率、幸运牌钱、玻璃牌 | `lucky_mult`、`lucky_money`、`glass` |
-| The Hook、The Wheel、Cerulean Bell | `hook`、`wheel`、`cerulean_bell` |
-| 只和小丑有关，模拟器可以不算 | `idolN`、`mailN`、`ancN`、`casN` |
+| Shuffles: start of run, cash-out, start of round | `shuffle`, `cashoutN`, `nrN` |
+| Boss, tags, Orbital hand | `boss`, `TagN`, `orbital` |
+| Vouchers: regular, Voucher Tag | `VoucherN`, `Voucher_fromtag` |
+| Single shop cards: category, Tarot, Planet | `cdtN`, `TarotshoN`, `PlanetshoN` |
+| Playing cards in the shop: face, enhancement, Illusion | `frontshoN`, `EnhancedshoN`, `illusion` |
+| Shop packs | `shop_packN` |
+| Arcana pack, Omen Globe check, the Spectral card it becomes | `Tarotar1N`, `omen_globe`, `Spectralar2N` |
+| Celestial pack, Spectral pack | `Planetpl1N`, `SpectralspeN` |
+| Standard pack: enhanced or not, enhancement, face, edition, seal, kind of seal | `stdsetN`, `EnhancedstaN`, `frontstaN`, `standard_editionN`, `stdsealN`, `stdsealtypeN` |
+| Purple Seal, Emperor, High Priestess | `Tarot8baN`, `TarotempN`, `PlanetpriN` |
+| Aura, Sigil, Ouija, Immolate | `aura`, `sigil`, `ouija`, `immolate` |
+| Familiar, Grim, Incantation | `random_destroy`, `familiar_create`, `grim_create`, `incantation_create`, `spe_card` |
+| Lucky card Mult, Lucky card money, Glass card | `lucky_mult`, `lucky_money`, `glass` |
+| The Hook, The Wheel, Cerulean Bell | `hook`, `wheel`, `cerulean_bell` |
+| Only concerns Jokers; the simulator may skip it | `idolN`, `mailN`, `ancN`, `casN` |
 
-从一组牌里随机选时，原版先按牌的创建顺序排序（MF:253），所以模拟器要给每张牌记一个递增的创建序号。
+When choosing randomly from a group of cards, the original first sorts them by creation order (MF:253), so the simulator gives every card an increasing creation number.

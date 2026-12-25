@@ -1,9 +1,9 @@
-# 有意保留的差异
+# Intentional differences
 
-和原版不一致时，先当成模拟器的错。只有确实要保留的差异才记在这里。
+When the simulator disagrees with the original, assume the simulator is wrong. Only differences that really must stay are recorded here.
 
-| 差异 | 原版行为（源码位置） | 模拟器行为 | 原因 |
+| Difference | Original behaviour (source location) | Simulator behaviour | Reason |
 |---|---|---|---|
-| 牌组 0 张时开塔罗包或幻灵包 | 手牌为空且手牌上限大于 0 时，跳过按钮不可用（functions/button_callbacks.lua:2132）；包里没有能直接用的牌就会卡死 | 总是允许 `SkipPack` | 没结束的局面必须有合法动作（PLAN 8.1 节）。2026-12-25 确认 |
-| Cerulean Bell 下手牌和牌库都空，但还有出牌次数 | 抽牌后没有牌可以强制选中，`math.random(0)` 出错，游戏崩溃（blind.lua:583、functions/misc_functions.lua:266） | 判输 | 其他 Boss 遇到同样情况是判输；没有别的合理结果 |
-| The Pillar 下弃牌堆里的“失效”标记 | 获得或失去一张消耗牌时给所有牌重算一次，本底注打出过的牌在弃牌堆里也变成失效（card.lua:641、card.lua:698） | 弃牌堆里的牌不重算 | 没有作用：弃牌堆不参与计分，回合结束就清掉标记。对照时只忽略这一个标记 |
+| Opening an Arcana or Spectral pack with 0 cards in the deck | With an empty hand and a hand size above 0, the skip button is disabled (functions/button_callbacks.lua:2132). If the pack holds no card that can be used directly, the game gets stuck | `SkipPack` is always allowed | Every unfinished state must have a legal action (PLAN section 8.1). Confirmed 2026-12-25 |
+| Cerulean Bell with hand and deck both empty while hands remain | No card can be forced after drawing; `math.random(0)` raises an error and the game crashes (blind.lua:583, functions/misc_functions.lua:266) | The game is lost | Other Bosses lose in the same situation, and no other outcome makes sense |
+| "Debuffed" marks in the discard pile under The Pillar | Gaining or losing a consumable re-evaluates every card, so cards played this Ante also become debuffed in the discard pile (card.lua:641, card.lua:698) | Cards in the discard pile are not re-evaluated | It has no effect: the discard pile is not scored and the mark is cleared when the round ends. The comparison ignores only this mark |

@@ -1105,7 +1105,7 @@ impl State {
         self.hand.push(card);
         self.events.push(Event::CardAdded(card));
     }
-    /// 修改几张手牌，然后重算是否失效。改牌时会翻面，或在牌库界面里看得出来，所以暗牌随之公开（MECHANICS“看得到什么”）
+    /// 修改几张手牌，然后重算是否失效。改牌时会翻面，或在牌库界面里看得出来，所以暗牌随之公开（MECHANICS 的 What is visible）
     fn change_targets(&mut self, set: CardSet, mut f: impl FnMut(&mut Card)) {
         let blind = self.blind.map(|b| b.blind);
         for i in positions(set) {

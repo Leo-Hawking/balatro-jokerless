@@ -1,47 +1,47 @@
-# 无小丑强化学习：第一阶段计划（模拟器与验证）
+# Jokerless reinforcement learning: phase 1 plan (simulator and verification)
 
-**最终目标**：小丑牌「无小丑」挑战第八底注的胜率最大。
+**End goal**: maximise the win rate at Ante 8 in Balatro's Jokerless challenge.
 
-**这一阶段只做一件事**：写一个快速的无小丑模拟器，并证明它和原版一致。训练放到下一阶段。
+**This phase does one thing**: write a fast Jokerless simulator and prove that it matches the original game. Training belongs to the next phase.
 
-文中的规则有三种状态：
+Rules in this document have one of three statuses:
 
-- **已查证**：有公开资料或真实对局记录支持，来源见附录 B。
-- **玩家实测**：在真实游戏里试过。M1 仍要补上源码位置，因为模拟器要做到逐步相等。
-- **待核**：凭对原版代码的了解写下的预期。M1 里必须在源码中确认，才能写进模拟器。
+- **Verified**: supported by public sources or real game records. Sources are in Appendix B.
+- **Player-tested**: tried in the real game. M1 must still add the source location, because the simulator has to match step by step.
+- **To verify**: an expectation written from knowledge of the original code. It must be confirmed in the source during M1 before it goes into the simulator.
 
-## 1. 关键决定
+## 1. Key decisions
 
-| 事项 | 决定 | 理由 |
+| Topic | Decision | Reason |
 |---|---|---|
-| 开发位置 | Linux 虚拟机自己的磁盘 | 工具齐全、读写快，D 盘只提供游戏文件 |
-| 标准答案 | 解包后的原版 Lua 代码，在虚拟机里无界面运行 | 规则以源码为准，不靠攻略和记忆 |
-| 模拟器语言 | Rust，用 PyO3 给 Python 调用 | 搜索和训练需要大量对局，纯 Python 太慢 |
-| 验证顺序 | 先逻辑核验，再蒙特卡洛，最后真机抽查 | 逻辑核验能指出是哪一步、哪个字段出错 |
-| 随机数 | 两套可切换：核验用原版算法，训练用快速随机数 | 见第 8 节 |
-| 动作 | 环境一次实现全部 15 种，训练时再用掩码关掉一部分 | 以后放开动作不用改环境 |
+| Where to develop | The Linux VM's own disk | Complete tooling and fast I/O; the D: drive only supplies the game files |
+| Ground truth | The unpacked original Lua code, run headless in the VM | The source defines the rules, not guides or memory |
+| Simulator language | Rust, exposed to Python through PyO3 | Search and training need many games; pure Python is too slow |
+| Order of verification | Logic checks first, then Monte Carlo, then spot checks on the real game | Logic checks point to the exact step and field that is wrong |
+| Random numbers | Two interchangeable sources: the original algorithm for verification, a fast one for training | See section 8 |
+| Actions | The environment implements all 15 kinds at once; training masks some of them off | Enabling an action later needs no environment change |
 
-## 2. 给编码助手的规则
+## 2. Rules for the coding agent
 
-1. `vendor/` 里是有版权的原版代码：只读，不入库，不上传，不贴进公开文档。
-2. 数值从原版的表里自动导出，不手抄。
-3. 标“待核”的条目，先在源码里找到位置，记进 `docs/MECHANICS.md`，再写代码。
-4. 每条规则先有对照测试，再合并实现。
-5. 和原版不一致时，先当成模拟器的错。确实要保留的差异写进 `docs/DIVERGENCES.md` 并注明原因。
-6. 第三方项目只用来核对，不复制代码。例如 Immolate 用的是 CC BY-NC-SA 许可。
-7. 这一阶段不做：小丑、其他牌组和赌注、无尽模式、界面、训练代码。
+1. `vendor/` holds the copyrighted original code: read-only, never committed, never uploaded, never pasted into public documents.
+2. Values are exported automatically from the original tables, never copied by hand.
+3. For any item marked "to verify", find its location in the source and record it in `docs/MECHANICS.md` before writing code.
+4. Every rule gets a comparison test before its implementation is merged.
+5. When the simulator disagrees with the original, assume the simulator is wrong. Differences that really must stay go into `docs/DIVERGENCES.md` with the reason.
+6. Third-party projects are for cross-checking only; do not copy their code. Immolate, for example, is licensed under CC BY-NC-SA.
+7. Out of scope for this phase: Jokers, other decks and stakes, endless mode, a user interface, training code.
 
-## 3. 环境
+## 3. Environment
 
-### 3.1 放在哪里
+### 3.1 Where things live
 
-- 仓库放在虚拟机的 `~/balatro-rl`。不要放在 `/mnt/c`、`/mnt/d` 或共享文件夹里，跨系统读写会慢很多。
-- `Balatro.exe` 只从 D 盘复制一次。WSL2 里 D 盘就是 `/mnt/d`；VMware 或 VirtualBox 用共享文件夹或 `scp`。
-- 12 GB 内存够用，这一阶段只用 CPU。
-- Windows 上的游戏保留原样，最后真机抽查时用。
-- 以后训练要用显卡时，WSL2 可以直接调用 NVIDIA 显卡，VMware 和 VirtualBox 通常不行。
+- The repository goes in `~/balatro-rl` inside the VM. Do not put it in `/mnt/c`, `/mnt/d` or a shared folder; cross-system I/O is much slower.
+- Copy `Balatro.exe` from the D: drive only once. In WSL2 the D: drive is `/mnt/d`; with VMware or VirtualBox use a shared folder or `scp`.
+- 12 GB of memory is enough. This phase uses only the CPU.
+- Leave the Windows installation of the game as it is; it is used for the final spot checks.
+- If training later needs a GPU, WSL2 can use an NVIDIA card directly, while VMware and VirtualBox usually cannot.
 
-### 3.2 初始化
+### 3.2 Setup
 
 ```bash
 sudo apt update
@@ -51,7 +51,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 mkdir -p ~/balatro-rl/vendor && cd ~/balatro-rl && git init
 printf 'vendor/\ndata/\ntarget/\n.venv/\n' > .gitignore
 
-# 路径改成你自己的：Steam 里右键游戏，管理，浏览本地文件
+# Change this to your own path: in Steam, right-click the game, Manage, Browse local files
 cp "/mnt/d/SteamLibrary/steamapps/common/Balatro/Balatro.exe" vendor/
 sha256sum vendor/Balatro.exe | tee vendor/Balatro.exe.sha256
 unzip -q vendor/Balatro.exe -d vendor/balatro_src
@@ -61,152 +61,152 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install maturin pytest numpy scipy
 ```
 
-`unzip` 会警告文件开头有多余字节，并返回退出码 1，这是正常的。
+`unzip` warns about extra bytes at the start of the file and returns exit code 1. This is normal.
 
-### 3.3 版本
+### 3.3 Version
 
-- 预期是 1.0.1o-FULL，以 `version.jkr` 为准。版本号和 exe 哈希记进 `docs/VERSION.md`。
-- 截至 2026-12-10，1.1 还没有发布。开发者说发布后 Steam 会提供可选的 1.0 分支。真机抽查必须和虚拟机里用同一个版本。
+- The expected version is 1.0.1o-FULL; `version.jkr` is authoritative. Record the version and the exe hash in `docs/VERSION.md`.
+- As of 2026-12-10, 1.1 has not been released. The developer says Steam will offer an optional 1.0 branch after the release. Spot checks on the real game must use the same version as the VM.
 
-### 3.4 目录
+### 3.4 Layout
 
 ```
 balatro-rl/
-  CLAUDE.md            只写一句：先读 docs/PLAN.md，遵守第 2 节
+  CLAUDE.md            one sentence only: read docs/PLAN.md first, follow section 2 and docs/WORKFLOW.md
   docs/                PLAN.md  MECHANICS.md  DIVERGENCES.md  VERSION.md
-  vendor/              原版 exe 和源码，仅本机
-  tables/              从原版自动导出的数值表（JSON）
-  oracle/              原版驱动（Lua）
-  engine/              模拟器（Rust）
-  diff/                对照工具
-  py/                  Python 接口
+  vendor/              original exe and source, local only
+  tables/              value tables exported from the original (JSON)
+  oracle/              original-game driver (Lua)
+  engine/              simulator (Rust)
+  diff/                comparison tools
+  py/                  Python interface
   tests/               scoring  replay  montecarlo  leak
-  data/                回放和日志，不入库
+  data/                replays and logs, not committed
 ```
 
-## 4. 三个部件
+## 4. The three components
 
-### 4.1 原版驱动（`oracle/`）
+### 4.1 Original-game driver (`oracle/`)
 
-作用：在虚拟机里无界面地运行原版代码，给出标准答案。
+Purpose: run the original code headless in the VM and provide the ground truth.
 
-- 用 LuaJIT 按 `main.lua` 的顺序加载原版代码，`love` 的画面、声音、文件、线程接口都换成空实现。必须用 LuaJIT，普通 Lua 的随机数实现不同。
-- 使用一份教程已完成、内容全部解锁的存档。
-- 开局时同时传入种子和无小丑挑战。界面不提供这个组合。BalatroBot 的代码就是把种子直接传给开局函数，再加一个挑战参数应该就行（待核）。
-- 每执行一个动作，就推进原版的事件队列，直到队列清空、状态稳定。
-- 时间由驱动推进，不读真实时钟。有人给《杀戮尖塔》做无界面版时，因为时间不走，同一个种子出现了不同的事件。
-- 用 JSON Lines 收命令、回状态。命令有 `start`、`step`、`dump`、`set_state`、`call`（直接调用某个原版函数）。
-- 备选：空实现写不下去时，用 LÖVE 直接运行解包后的源码。BalatroBot 的 Linux 原生模式就是这样跑的。
+- Load the original code with LuaJIT in the order used by `main.lua`, with `love`'s graphics, sound, file and thread interfaces replaced by empty stubs. LuaJIT is required, because plain Lua implements random numbers differently.
+- Use a save with the tutorial completed and everything unlocked.
+- Start a run with both a seed and the Jokerless challenge. The UI does not offer this combination. BalatroBot passes the seed straight to the start-run function, so adding a challenge argument should work (to verify).
+- After every action, advance the original event queue until it is empty and the state is stable.
+- The driver advances time; it never reads the real clock. Someone building a headless Slay the Spire saw different events from the same seed because time stood still.
+- Take commands and return states as JSON Lines. The commands are `start`, `step`, `dump`, `set_state` and `call` (call an original function directly).
+- Fallback: if the stubs turn out to be unworkable, run the unpacked source directly in LÖVE. BalatroBot's native Linux mode works this way.
 
-**不拿 BalatroBot 当标准答案**，原因有三个：
+**BalatroBot is not used as the ground truth**, for three reasons:
 
-- 它依赖 Steamodded，后者改写了计分和开包代码。
-- 它的开局接口只收牌组、赌注和种子，没有挑战参数。
-- 它在开包时不能使用槽位里的消耗牌。
+- It depends on Steamodded, which rewrites the scoring and pack-opening code.
+- Its start-run interface takes only a deck, a stake and a seed, with no challenge argument.
+- It cannot use consumables from the slots while a pack is open.
 
-### 4.2 模拟器（`engine/`）
+### 4.2 Simulator (`engine/`)
 
-- 核心是一个函数：`step(state, action, rng)`。
-- 随机数做成接口，原版算法和快速算法各一份实现。
-- 每类随机事件用自己的随机流，名称和原版相同，核验时才能逐条对上。
+- The core is one function: `step(state, action, rng)`.
+- Random numbers sit behind an interface with two implementations, the original algorithm and a fast one.
+- Each kind of random event uses its own stream, named as in the original, so that streams can be matched one by one.
 
-### 4.3 对照工具（`diff/`）
+### 4.3 Comparison tools (`diff/`)
 
-- 两边跑同一个种子、同一串动作，每一步比较状态。
-- 报告第一处不同：第几步、哪个字段、哪条随机流多走或少走了一次。
-- 比较的内容：
-  - 进度：阶段、底注、盲注、目标分、已得分。
-  - 资源：资金、剩余出牌和弃牌次数、手牌上限、重置价格。
-  - 牌：牌库（含顺序）、手牌、弃牌堆，以及每张牌的全部属性。
-  - 其他：牌型等级和次数、消耗牌、商店、卡包内容、优惠券、标签、各 Boss 出现次数、每条随机流的当前值。
+- Run the same seed and the same actions on both sides and compare the state at every step.
+- Report the first difference: which step, which field, and which random stream advanced one time too many or too few.
+- What is compared:
+  - Progress: phase, Ante, blind, target score, current score.
+  - Resources: money, remaining hands and discards, hand size, reroll cost.
+  - Cards: deck (including order), hand, discard pile, and every attribute of every card.
+  - Other: poker hand levels and counts, consumables, shop, pack contents, vouchers, tags, how often each Boss has appeared, and the current value of every random stream.
 
-## 5. 里程碑
+## 5. Milestones
 
-| 阶段 | 产出 | 通过标准 |
+| Stage | Output | Pass criteria |
 |---|---|---|
-| M0 环境 | 仓库骨架、冻结的游戏文件 | 版本和哈希已记录；`cargo test` 能跑，附录 A 的 4 个测试通过 |
-| M1 规则表 | `tables/*.json`、`docs/MECHANICS.md` | 7.2 节每一条都有源码位置和结论；禁用项与 7.1 节一致，优惠券效果与 7.3 节一致 |
-| M2 原版驱动 | `oracle/` | 能用指定种子开无小丑；15 种动作都能执行；同一种子和动作跑两遍，状态完全相同 |
-| M3 计分核心 | 随机数、牌型判断、计分、Boss 对计分的影响 | 100 万手随机牌与原版零差异 |
-| M4 完整对局 | 模拟器全流程、对照工具 | 100 万步回放零差异，8.1 节的覆盖表全部达标 |
-| M5 概率与真机 | 蒙特卡洛报告、真机日志 | 8.2 节所有事件通过；真机 20 局零差异 |
-| M6 训练接口 | Python 包 | 信息泄露测试通过；吞吐量有实测数字；打上 v1.0 标签 |
+| M0 Environment | Repository skeleton, frozen game files | Version and hash recorded; `cargo test` runs and the 4 tests in Appendix A pass |
+| M1 Rule tables | `tables/*.json`, `docs/MECHANICS.md` | Every item in section 7.2 has a source location and a conclusion; the ban list matches section 7.1 and voucher effects match section 7.3 |
+| M2 Original-game driver | `oracle/` | Can start Jokerless with a given seed; all 15 actions can be executed; the same seed and actions give an identical state twice |
+| M3 Scoring core | Random numbers, hand detection, scoring, Boss effects on scoring | 1 million random hands with zero differences from the original |
+| M4 Full game | The whole simulator flow and the comparison tools | 1 million replayed steps with zero differences; every row of the coverage table in section 8.1 is met |
+| M5 Probability and real game | Monte Carlo report, real-game logs | Every event in section 8.2 passes; 20 games on the real game with zero differences |
+| M6 Training interface | Python package | Information-leak tests pass; throughput is measured; the v1.0 tag is set |
 
-M6 之后的第一件事：用“搜索出牌加规则商店”跑出基线胜率，再开始训练。
+First thing after M6: get a baseline win rate with "search for plays, rules for the shop", then start training.
 
-## 6. 动作清单（请检查）
+## 6. Actions (please review)
 
-### 6.1 全部 15 种
+### 6.1 All 15 kinds
 
-| 阶段 | 动作 | 参数 | 条件和说明 |
+| Phase | Action | Parameters | Conditions and notes |
 |---|---|---|---|
-| 选盲注 | `PlayBlind` | 无 | 打当前盲注 |
-| 选盲注 | `SkipBlind` | 无 | 只限小盲和大盲。拿到标签，失去这次的奖金和商店。标签是免费卡包时，立刻进入开包阶段 |
-| 选盲注 | `RerollBoss` | 无 | 每次 $10。Director's Cut 每底注一次，Retcon 不限次 |
-| 局内 | `Play` | 1 到 5 张牌 | 8 张手牌时有 218 种选法 |
-| 局内 | `Discard` | 1 到 5 张牌 | 同上，需要还有弃牌次数 |
-| 商店 | `BuyCard` | 单卡位置 | 塔罗牌和星球牌进槽位，需要空位；游戏牌直接进牌组 |
-| 商店 | `BuyAndUse` | 单卡位置 | 买下立即使用，不占槽位。只限不用选牌的消耗牌 |
-| 商店 | `BuyVoucher` | 优惠券位置 | |
-| 商店 | `OpenPack` | 卡包位置 | 付钱后进入开包阶段 |
-| 商店 | `Reroll` | 无 | 首次 $5，每次加 $1。只刷新单卡，不刷新卡包和优惠券 |
-| 商店 | `LeaveShop` | 无 | 进入选盲注 |
-| 开包 | `PickFromPack` | 第几张，加目标牌 | 超级包（Mega）可选 2 次，其他包 1 次 |
-| 开包 | `SkipPack` | 无 | 放弃剩余的选择 |
-| 随时 | `UseConsumable` | 槽位，加目标牌 | 范围见 6.2 |
-| 随时 | `SellConsumable` | 槽位 | 换钱，也用来腾出槽位 |
+| Blind select | `PlayBlind` | none | Play the current blind |
+| Blind select | `SkipBlind` | none | Small and Big Blind only. Gives a tag and forfeits this blind's reward and shop. If the tag is a free pack, the pack opens immediately |
+| Blind select | `RerollBoss` | none | $10 each time. Once per Ante with Director's Cut, unlimited with Retcon |
+| In a round | `Play` | 1 to 5 cards | 218 choices with 8 cards in hand |
+| In a round | `Discard` | 1 to 5 cards | Same, and a discard must remain |
+| Shop | `BuyCard` | card position | Tarot and Planet cards go to a slot and need a free one; playing cards go straight into the deck |
+| Shop | `BuyAndUse` | card position | Buy and use at once without taking a slot. Only for consumables that need no target cards |
+| Shop | `BuyVoucher` | voucher position | |
+| Shop | `OpenPack` | pack position | Paying enters the pack-opening phase |
+| Shop | `Reroll` | none | First one $5, then $1 more each time. Refreshes only the single cards, not packs or vouchers |
+| Shop | `LeaveShop` | none | Go to blind select |
+| Pack | `PickFromPack` | which card, plus target cards | Mega packs allow 2 picks, others 1 |
+| Pack | `SkipPack` | none | Give up the remaining picks |
+| Any time | `UseConsumable` | slot, plus target cards | See 6.2 for the limits |
+| Any time | `SellConsumable` | slot | Gives money and frees the slot |
 
-一局的结束条件：打败第八底注的 Boss 记 1。任何一个盲注没打过记 0，包括牌库和手牌都空了、分数还不够的情况。
+End of a game: beating the Ante 8 Boss counts as 1. Failing any blind counts as 0, including running out of both deck and hand before reaching the target.
 
-### 6.2 消耗牌在各阶段能怎么用（待核）
+### 6.2 When consumables can be used (to verify)
 
-| 阶段 | 使用 | 卖出 |
+| Phase | Use | Sell |
 |---|---|---|
-| 选盲注 | 只限不用选牌的 | 可以 |
-| 局内 | 全部 | 可以 |
-| 商店 | 只限不用选牌的 | 可以 |
-| 塔罗包、幻灵包 | 全部，目标是开包时发的那手牌 | 可以 |
-| 星球包、标准包 | 只限不用选牌的 | 可以 |
+| Blind select | Only those that need no target cards | Yes |
+| In a round | All | Yes |
+| Shop | Only those that need no target cards | Yes |
+| Arcana and Spectral packs | All; targets are the hand dealt when the pack opens | Yes |
+| Celestial and Standard packs | Only those that need no target cards | Yes |
 
-### 6.3 选牌目标
+### 6.3 Target selection
 
-| 目标 | 8 张手牌时的选法 | 塔罗牌 | 幻灵牌 |
+| Targets | Choices with 8 cards | Tarot cards | Spectral cards |
 |---|---|---|---|
-| 不选牌 | 1 | Fool、High Priestess、Emperor、Hermit、Temperance | Familiar、Grim、Incantation、Sigil、Ouija、Immolate |
-| 恰好 1 张 | 8 | Lovers（万能）、Chariot（钢铁）、Justice（玻璃）、Devil（黄金）、Tower（石头） | Talisman（金封）、Deja Vu（红封）、Trance（蓝封）、Medium（紫封）、Aura（随机版本）、Cryptid（复制 2 张） |
-| 1 到 2 张 | 36 | Magician（幸运）、Empress（倍率）、Hierophant（奖励）、Strength（点数加 1）、Hanged Man（摧毁） | 无 |
-| 1 到 3 张 | 92 | Star（方片）、Moon（梅花）、Sun（红桃）、World（黑桃） | 无 |
-| 有顺序的 2 张 | 56 | Death：先选要被改的牌，再选照抄的牌 | 无 |
-| 选不了 | 0 | Wheel of Fortune，需要小丑 | Ectoplasm、Ankh、Hex，需要小丑 |
+| None | 1 | Fool, High Priestess, Emperor, Hermit, Temperance | Familiar, Grim, Incantation, Sigil, Ouija, Immolate |
+| Exactly 1 | 8 | Lovers (Wild), Chariot (Steel), Justice (Glass), Devil (Gold), Tower (Stone) | Talisman (Gold Seal), Deja Vu (Red Seal), Trance (Blue Seal), Medium (Purple Seal), Aura (random edition), Cryptid (2 copies) |
+| 1 to 2 | 36 | Magician (Lucky), Empress (Mult), Hierophant (Bonus), Strength (rank +1), Hanged Man (destroy) | none |
+| 1 to 3 | 92 | Star (Diamonds), Moon (Clubs), Sun (Hearts), World (Spades) | none |
+| Ordered pair | 56 | Death: first the card to change, then the card to copy | none |
+| Not usable | 0 | Wheel of Fortune, which needs a Joker | Ectoplasm, Ankh, Hex, which need a Joker |
 
-- 星球牌都不用选牌。
-- Fool、High Priestess、Emperor 需要消耗牌空位。
-- Temperance 能用，但收益是 $0。
-- Aura 只能选还没有版本的牌（待核）。
+- Planet cards never need targets.
+- Fool, High Priestess and Emperor need a free consumable slot.
+- Temperance can be used, but gives $0.
+- Aura can only target a card that has no edition yet (to verify).
 
-### 6.4 由环境自动处理，不算动作
+### 6.4 Handled by the environment, not actions
 
-| 内容 | 处理 | 会不会损失胜率 |
+| Item | Handling | Does it cost win rate? |
 |---|---|---|
-| 出牌顺序 | 自动排成倍率最高的顺序 | 不会。4,000 组随机牌各试 120 种顺序，规则每次都是最优 |
-| 手牌整理 | 不提供 | 不会。死神牌的左右关系已改用有顺序的目标 |
-| 结算领钱 | 自动 | 不会 |
-| 在结算界面用消耗牌 | 不提供 | 不会。等进商店再用，结果不会更差 |
+| Order of played cards | Automatically arranged for the highest multiplier | No. Across 4,000 random groups with all 120 orders each, the rule was optimal every time |
+| Rearranging the hand | Not offered | No. Death's left/right relation is replaced by an ordered target |
+| Cashing out | Automatic | No |
+| Using consumables on the cash-out screen | Not offered | No. Waiting until the shop is never worse |
 
-出牌顺序的规则：把每张计分牌看成 `m` 变成 `a*m + b`，按 `b/(a-1)` 从大到小、从左往右排。`a = 1` 的牌放最左。只有带多彩的幸运牌要按期望值来排，这种情况很少见。
+The rule for play order: treat each scoring card as turning `m` into `a*m + b` and sort by `b/(a-1)` from high to low, left to right. Cards with `a = 1` go leftmost. Only Lucky cards with Polychrome need expected values for sorting, which is rare.
 
-### 6.5 保留下来、容易被误删的合法动作
+### 6.5 Legal actions that must stay and are easily removed by mistake
 
-- 出牌时带上不计分的牌，等于用一次出牌多换几张牌。这已经包含在 218 种里。
-- 面对 The Psychic 出不满 5 张，或面对 The Eye 出重复牌型：合法，得 0 分，但同样能换牌（待核）。
-- 开塔罗包或幻灵包时，用槽位里的塔罗牌改这手牌。
-- 槽位满时，用 `BuyAndUse` 买星球牌直接升级。
-- Cerulean Bell 会强制选中一张牌，出牌和弃牌都必须包含它。8 张手牌时各剩 99 种。
+- Adding non-scoring cards to a play swaps more cards for the price of one hand. This is already among the 218 choices.
+- Playing fewer than 5 cards against The Psychic, or repeating a hand type against The Eye: legal, scores 0, but still replaces cards (to verify).
+- Using a Tarot from a slot on the hand dealt for an Arcana or Spectral pack.
+- With full slots, buying a Planet card with `BuyAndUse` to level up directly.
+- Cerulean Bell forces one card to be selected, and both plays and discards must include it. With 8 cards that leaves 99 choices each.
 
-### 6.6 数据结构
+### 6.6 Data structures
 
 ```rust
-type CardSet = u64; // 手牌位置的位掩码
+type CardSet = u64; // bit mask of hand positions
 
 enum Targets { None, Set(CardSet), Ordered { change: u8, copy_from: u8 } }
 
@@ -219,238 +219,238 @@ enum Action {
 }
 ```
 
-用 64 位是因为 The Serpent 每次固定抽 3 张，每次只出或只弃 1 张时，默认配置下手牌能涨到 20 张。那时一次出牌有 21,699 种选法，搜索需要限流。
+It is 64 bits wide because The Serpent always draws 3 cards; playing or discarding only 1 at a time can grow the hand to 20 cards in the default setup. A play then has 21,699 choices, so search needs a cap.
 
-优惠券也会让选法变多：手牌上限 8 张时有 218 种，买满加手牌的优惠券到 10 张时有 637 种，再加 Juggle 标签到 13 张时有 2,379 种。
+Vouchers also add choices: 218 with a hand size of 8, 637 at 10 with every hand-size voucher, and 2,379 at 13 with a Juggle Tag on top.
 
-### 6.7 AI 能看到什么
+### 6.7 What the AI can see
 
-- **看得到**：正面朝上的手牌、剩余牌库的组成、弃牌堆、牌型等级和次数、资金、剩余次数、目标分、本底注的三个盲注和两个跳过标签、商店、优惠券、消耗牌、本局出现过的 Boss。
-- **看不到**：牌库顺序、背面朝下的牌是什么、没打开的卡包、随机数状态。
-- **信息泄露测试**：只改动看不到的部分，`observe()` 的输出必须一字不差。
+- **Visible**: face-up cards in hand, the composition of the remaining deck, the discard pile, poker hand levels and counts, money, remaining hands and discards, the target score, this Ante's three blinds and two skip tags, the shop, vouchers, consumables, and the Bosses that have appeared this run.
+- **Hidden**: deck order, what the face-down cards are, unopened packs, random number state.
+- **Information-leak test**: change only the hidden parts; the output of `observe()` must be exactly the same.
 
-## 7. 机制清单
+## 7. Mechanics
 
-### 7.1 物品池（已查证，M1 用导出表复核）
+### 7.1 Item pools (verified; M1 re-checks against the exported tables)
 
-| 类别 | 会出现的 | 说明 |
+| Category | What can appear | Notes |
 |---|---|---|
-| 塔罗牌 | 21 张 | 禁 Judgement。Wheel of Fortune 和 Temperance 仍会出现，占位置 |
-| 星球牌 | 9 张，最多 12 张 | Planet X、Ceres、Eris 要先打出过对应牌型 |
-| 幻灵牌 | 15 张 | 禁 Wraith 和 The Soul；Black Hole 见 7.2 第 1 条 |
-| 标签 | 底注 1 有 10 种，之后 16 种 | 禁 Uncommon、Rare、Negative、Foil、Holographic、Polychrome、Buffoon、Top-up |
-| 优惠券 | 31 张 | 禁 Antimatter。Blank 会出现，但没有作用 |
-| 卡包 | 塔罗、星球、标准、幻灵 | 禁小丑包 |
-| 普通 Boss | 23 种 | 底注 1 到 6 依次开放到 8、18、20、21、22、23 种 |
-| 终局 Boss | 2 种 | Cerulean Bell，以及目标分 300,000 的 Violet Vessel |
+| Tarot cards | 21 | Judgement is banned. Wheel of Fortune and Temperance still appear and take up space |
+| Planet cards | 9, up to 12 | Planet X, Ceres and Eris require having played their hand first |
+| Spectral cards | 15 | Wraith and The Soul are banned; for Black Hole see 7.2 item 1 |
+| Tags | 10 kinds in Ante 1, then 16 | Uncommon, Rare, Negative, Foil, Holographic, Polychrome, Buffoon and Top-up are banned |
+| Vouchers | 31 | Antimatter is banned. Blank appears but does nothing |
+| Packs | Arcana, Celestial, Standard, Spectral | Buffoon packs are banned |
+| Regular Bosses | 23 kinds | Antes 1 to 6 open up 8, 18, 20, 21, 22 and 23 of them |
+| Showdown Bosses | 2 kinds | Cerulean Bell, and Violet Vessel with a target of 300,000 |
 
-其他已经确定的规则：
+Other settled rules:
 
-- 打出和弃掉的牌，本回合内不会洗回牌库。牌库和手牌都空了、分数还不够，就立即输（已查证）。把牌组删光也会输（玩家实测）。
-- 手牌上限降到 0 时，盲注一开始就输（已查证）。
-- 回合开始时出牌次数至少是 1。The Needle 叠加 Hieroglyph 也是 1 次，不会变成 0，也不会直接输（玩家实测）。
-- 玻璃牌每次出牌只判定一次碎裂，红封不会增加判定次数（已查证）。
-- 用 Boss 标签重掷后，本底注不能再用 Director's Cut 重掷（已查证）。
+- Played and discarded cards are not shuffled back into the deck during the round. If deck and hand are both empty and the score is too low, the game is lost immediately (verified). Deleting the whole deck also loses (player-tested).
+- When the hand size drops to 0, the next blind is lost as soon as it starts (verified).
+- A round starts with at least 1 hand. The Needle combined with Hieroglyph also gives 1, not 0, and does not lose outright (player-tested).
+- A Glass card is checked for breaking once per play; a Red Seal does not add checks (verified).
+- After a reroll from a Boss Tag, Director's Cut cannot reroll again in the same Ante (verified).
 
-抽光牌库在薄牌组里是真实风险。默认一回合有 7 次操作（4 次出牌加 3 次弃牌），30 张以内的牌组就可能提前抽光。加次数的优惠券买满后是 11 次操作，50 张以内都有可能。遇到 The Hook 会抽光得更快。
+Running out of cards is a real risk with a thin deck. By default a round has 7 operations (4 hands and 3 discards), so a deck of 30 or fewer can run out early. With every hand and discard voucher there are 11 operations, and 50 or fewer is at risk. The Hook makes it happen sooner.
 
-### 7.2 待核细节
+### 7.2 Details to verify
 
-第 3 到 19 条的预期，玩家看过，认为没有问题。
+A player reviewed the expectations for items 3 to 19 and found no problems.
 
-| # | 要确认的事 | 预期 | 影响 |
+| # | To confirm | Expectation | Impact |
 |---|---|---|---|
-| 1 | Black Hole 会不会出现 | 未定。挑战说明没有禁用它；但源码里判断“灵魂是否被禁用”的条件，看起来把黑洞的判定也包在里面 | 概率是每张 0.3%，还是 0 |
-| 2 | 同一商店连开两个塔罗包或幻灵包，手牌怎么发 | 每次都换一批新牌（玩家实测）。还要确认换法：用过的牌放到牌库底、接着往下抽，还是重新洗牌再抽 | 如果是接着往下抽，牌组够大时两批不会重复，一张牌在一个商店里最多见到一次 |
-| 3 | The Hook 何时弃牌 | 计分之前 | 留在手里的钢铁牌可能先被弃掉 |
-| 4 | 被 The Hook 弃掉的紫封牌 | 照样生成塔罗牌 | 紫封的价值 |
-| 5 | The Arm 何时降级 | 计分之前 | 当手得分变低 |
-| 6 | 失效的牌 | 仍参与牌型判断；失效的万能牌只算原花色 | 同花能不能成立 |
-| 7 | The Pillar 怎么算“打出过” | 不计分的陪打牌也算 | 小盲、大盲该带哪些牌 |
-| 8 | 红封的范围 | 对留在手里的钢铁牌和黄金牌也生效；幸运牌每次触发重新判定 | 蜡封的价值 |
-| 9 | 利息按哪个时刻的钱算 | 黄金牌的钱先到账，再算利息 | 存钱策略 |
-| 10 | The Ox 的“最常用牌型” | 何时确定、次数相同时选哪个，都要看源码 | 会不会清空资金 |
-| 11 | The Tooth 能否把钱扣成负数 | 能 | 资金要用有符号整数 |
-| 12 | Boss 怎么抽 | 先选本局出现次数最少的，被重掷掉的也算出现过 | 第八底注重掷一次，必定换成另一个终局 Boss |
-| 13 | Hieroglyph 和 Petroglyph 减底注后 | 目标分、Boss 和商店数怎么变，要看源码 | 一局的长度不固定 |
-| 14 | 商店和槽位里已有的牌 | 不会再出现在卡包里 | 留着不要的牌，能提高开出目标牌的概率 |
-| 15 | Telescope 在次数相同时选哪个牌型 | 看源码 | 路线早期的选择 |
-| 16 | 标签何时生效 | 免费包立刻打开；Coupon、D6、Voucher 标签在下个商店；Investment 在打败 Boss 后 | 跳盲注的估值 |
-| 17 | 优惠券解锁 | 没解锁的二级券不会出现 | 真机抽查要用同样的解锁状态 |
-| 18 | 开局参数 | 52 张标准牌，4 次出牌，3 次弃牌，8 张手牌，$4，2 个槽位，白注 | 一切的起点 |
-| 19 | 用到 `pairs` 遍历的地方 | 找出所有会影响结果的，写死顺序 | 遍历顺序在不同环境可能不同 |
-| 20 | 牌组被删光后何时判负 | 下一个盲注开始时，不是删光的当下 | 中间如果有商店，还能买标准包补牌 |
-| 21 | 优惠券何时生效 | 买下立即生效，包括当前商店 | 先买 Paint Brush 再开塔罗包，会多发一张牌 |
-| 22 | 买 Overstock 时补几张单卡 | 所有空格一起补满 | 先买走单卡，再买 Overstock，能多看几张 |
-| 23 | 新买的游戏牌放在牌库哪里 | 和第 2 条一起看 | 同一商店后开的塔罗包能不能抽到它 |
+| 1 | Whether Black Hole can appear | Undecided. The challenge description does not ban it, but the source condition that checks "is The Soul banned" seems to wrap the Black Hole check as well | 0.3% per card, or 0 |
+| 2 | How hands are dealt when two Arcana or Spectral packs are opened in one shop | A new set of cards each time (player-tested). Still to confirm how: used cards go to the bottom of the deck and drawing continues, or the deck is reshuffled first | If drawing continues and the deck is large enough, the two hands never overlap and each card is seen at most once per shop |
+| 3 | When The Hook discards | Before scoring | Steel cards kept in hand may be discarded first |
+| 4 | A Purple Seal card discarded by The Hook | Still creates a Tarot card | Value of Purple Seals |
+| 5 | When The Arm lowers the level | Before scoring | The current hand scores less |
+| 6 | Debuffed cards | Still count for hand detection; a debuffed Wild card has only its base suit | Whether a flush counts |
+| 7 | What The Pillar counts as "played" | Non-scoring cards that were played also count | Which cards to use on the Small and Big Blind |
+| 8 | Scope of the Red Seal | Also applies to Steel and Gold cards held in hand; Lucky cards roll again on each trigger | Value of seals |
+| 9 | Which money interest is based on | Gold card money arrives first, then interest is computed | Saving strategy |
+| 10 | The Ox's "most played hand" | When it is fixed and how ties are broken must be read from the source | Whether money is wiped out |
+| 11 | Whether The Tooth can push money below zero | Yes | Money needs a signed integer |
+| 12 | How the Boss is drawn | From those that have appeared least this run; a rerolled Boss counts as having appeared | One reroll in Ante 8 always gives the other showdown Boss |
+| 13 | After Hieroglyph and Petroglyph lower the Ante | How the target, Boss and number of shops change must be read from the source | The length of a run is not fixed |
+| 14 | Cards already in the shop or slots | Do not appear in packs | Keeping an unwanted card raises the odds of opening the wanted one |
+| 15 | Which hand Telescope picks on a tie | Read the source | Early choice of direction |
+| 16 | When tags take effect | Free packs open at once; Coupon, D6 and Voucher Tags in the next shop; Investment after beating the Boss | Value of skipping blinds |
+| 17 | Voucher unlocks | Locked tier-2 vouchers do not appear | Real-game spot checks must use the same unlock state |
+| 18 | Starting parameters | 52 standard cards, 4 hands, 3 discards, 8 cards in hand, $4, 2 slots, White Stake | The starting point of everything |
+| 19 | Places that iterate with `pairs` | Find every one that affects results and hard-code the order | Iteration order may differ between environments |
+| 20 | When a fully deleted deck loses | At the start of the next blind, not at the moment of deletion | With a shop in between, a Standard pack can refill the deck |
+| 21 | When vouchers take effect | Immediately on purchase, including in the current shop | Buying Paint Brush before opening an Arcana pack deals one more card |
+| 22 | How many cards are added when buying Overstock | All empty positions are filled at once | Buying single cards first and then Overstock shows more cards |
+| 23 | Where a newly bought playing card goes in the deck | Read together with item 2 | Whether an Arcana pack opened later in the same shop can draw it |
 
-### 7.3 优惠券改变的参数
+### 7.3 Parameters changed by vouchers
 
-31 张优惠券全部列在这里。数值已查证，生效时刻见 7.2 第 21 条。
+All 31 vouchers are listed here. The values are verified; for timing see 7.2 item 21.
 
-**影响局内和回合结算：**
+**Affecting rounds and cash-out:**
 
-| 参数（基础值） | 优惠券 | 变化 |
+| Parameter (base value) | Voucher | Change |
 |---|---|---|
-| 每回合出牌次数（4） | Grabber、Nacho Tong | 各加 1 |
-| 每回合弃牌次数（3） | Wasteful、Recyclomancy | 各加 1 |
-| 手牌上限（8） | Paint Brush、Palette | 各加 1。开塔罗包和幻灵包时发的牌也变多 |
-| 消耗牌槽位（2） | Crystal Ball | 加 1 |
-| 计分 | Observatory | 槽位里每张对应牌型的星球牌，倍率乘 1.5 |
-| 底注、出牌次数 | Hieroglyph | 底注减 1，每回合出牌次数减 1 |
-| 底注、弃牌次数 | Petroglyph | 底注减 1，每回合弃牌次数减 1 |
-| 利息上限（$5） | Seed Money、Money Tree | 变成 $10、$20 |
+| Hands per round (4) | Grabber, Nacho Tong | +1 each |
+| Discards per round (3) | Wasteful, Recyclomancy | +1 each |
+| Hand size (8) | Paint Brush, Palette | +1 each. Also deals more cards for Arcana and Spectral packs |
+| Consumable slots (2) | Crystal Ball | +1 |
+| Scoring | Observatory | X1.5 Mult for each Planet card in the slots that matches the hand |
+| Ante, hands | Hieroglyph | -1 Ante, -1 hand per round |
+| Ante, discards | Petroglyph | -1 Ante, -1 discard per round |
+| Interest cap ($5) | Seed Money, Money Tree | Becomes $10, $20 |
 
-**影响商店和选盲注：**
+**Affecting the shop and blind select:**
 
-| 参数（基础值） | 优惠券 | 变化 |
+| Parameter (base value) | Voucher | Change |
 |---|---|---|
-| 单卡位（2） | Overstock、Overstock Plus | 各加 1 |
-| 价格 | Clearance Sale、Liquidation | 打七五折、五折 |
-| 首次重置价格（$5） | Reroll Surplus、Reroll Glut | 各减 $2 |
-| 塔罗牌权重（4） | Tarot Merchant、Tarot Tycoon | 变成 9.6、32 |
-| 星球牌权重（4） | Planet Merchant、Planet Tycoon | 变成 9.6、32 |
-| 游戏牌权重（0） | Magic Trick | 变成 4 |
-| 商店里的游戏牌 | Illusion | 可能带强化和版本。说明里还写了蜡封，是否真的会带待核 |
-| 闪箔、镭射、多彩的概率 | Hone、Glow Up | 变成 2 倍、4 倍 |
-| 星球包内容 | Telescope | 必有最常用牌型对应的星球牌 |
-| 塔罗包内容 | Omen Globe | 每张有 20% 概率换成幻灵牌 |
-| Boss 重掷 | Director's Cut、Retcon | 每底注 1 次、不限次，每次 $10 |
-| 无 | Blank | 没有作用 |
+| Single-card positions (2) | Overstock, Overstock Plus | +1 each |
+| Prices | Clearance Sale, Liquidation | 25% off, 50% off |
+| First reroll price ($5) | Reroll Surplus, Reroll Glut | -$2 each |
+| Tarot weight (4) | Tarot Merchant, Tarot Tycoon | Becomes 9.6, 32 |
+| Planet weight (4) | Planet Merchant, Planet Tycoon | Becomes 9.6, 32 |
+| Playing card weight (0) | Magic Trick | Becomes 4 |
+| Playing cards in the shop | Illusion | May have an enhancement and an edition. The description also mentions seals; whether they really appear is to be verified |
+| Foil, Holographic and Polychrome odds | Hone, Glow Up | X2, X4 |
+| Celestial pack contents | Telescope | Always contains the Planet card for the most played hand |
+| Arcana pack contents | Omen Globe | Each card has a 20% chance of being a Spectral card |
+| Boss reroll | Director's Cut, Retcon | Once per Ante, unlimited; $10 each |
+| None | Blank | No effect |
 
-## 8. 验证方案
+## 8. Verification
 
-### 8.1 逻辑核验：同一种子，逐步相等
+### 8.1 Logic checks: same seed, equal at every step
 
-原版的随机结果完全由种子决定，所以核验可以要求每一步都相等，不需要靠统计。这条路已经试通：只用种子计算，就复现了 4 局真实记录里与小丑无关的随机结果，包括连续 17 张抽牌、一个商店和一个超级塔罗包（附录 A）。
+In the original game the seed fully determines every random result, so equality can be required at every step without statistics. This approach has already been tried out: computing from the seed alone reproduced the Joker-independent random results of 4 real game records, including 17 consecutive draws, a shop and a Mega Arcana pack (Appendix A).
 
-| 层 | 做什么 | 通过标准 |
+| Layer | What it does | Pass criteria |
 |---|---|---|
-| L0 数值表 | 模拟器载入的表和原版导出的表逐项比较 | 完全一致 |
-| L1 随机数 | 附录 A 的实现和 LuaJIT 比较 | 100 万次调用零差异（原型已通过） |
-| L2 单条规则 | 随机造局面，两边各算一次：牌型、计分、商店和卡包生成、每张消耗牌、每个 Boss 和标签 | 计分 100 万手零差异，其余每类 1 万次零差异 |
-| L3 整局回放 | 同种子、同动作，逐步比较 | 100 万步零差异 |
+| L0 Value tables | Compare the tables loaded by the simulator with those exported from the original, item by item | Identical |
+| L1 Random numbers | Compare the implementation in Appendix A with LuaJIT | 1 million calls with zero differences (the prototype already passes) |
+| L2 Single rules | Build random situations and compute each on both sides: hand type, scoring, shop and pack generation, every consumable, every Boss and tag | 1 million scored hands with zero differences; 10,000 of every other kind with zero differences |
+| L3 Full replays | Same seed, same actions, compared step by step | 1 million steps with zero differences |
 
-**怎样覆盖到后期。** 随机动作通常很早就输，所以 L3 要这样跑：
+**Reaching the late game.** Random actions usually lose very early, so L3 runs like this:
 
-1. 把目标分乘以一个很小的系数，让随机动作也能走完八个底注。
-2. 先随机选动作种类，再选参数。否则 436 种出牌和弃牌会淹没其他动作。
-3. 一部分对局从随机改造过的中局状态开始。
+1. Multiply the target score by a small factor so that random play can also finish all eight Antes.
+2. Pick the kind of action first, then its parameters. Otherwise the 436 plays and discards drown out everything else.
+3. Start some games from randomly modified mid-game states.
 
-**覆盖表的最低次数：**
+**Minimum counts for the coverage table:**
 
-| 对象 | 最低次数 |
+| Subject | Minimum |
 |---|---|
-| 每张消耗牌，在每个可用阶段 | 100 次 |
-| 每个 Boss | 1,000 手 |
-| 每张优惠券，买下后再打完一个底注 | 100 次 |
-| 影响局内的优惠券，和 The Needle、The Water、The Manacle 的每种组合 | 100 次 |
-| 牌组张数从 0 到 50 | 每种张数 100 回合 |
-| 每种标签 | 100 次 |
-| 强化、版本、蜡封的 180 种组合 | 每种计分 100 次 |
+| Each consumable, in each phase where it can be used | 100 |
+| Each Boss | 1,000 hands |
+| Each voucher, bought and followed by a full Ante | 100 |
+| Each combination of a round-affecting voucher with The Needle, The Water or The Manacle | 100 |
+| Deck sizes from 0 to 50 | 100 rounds for each size |
+| Each tag | 100 |
+| The 180 combinations of enhancement, edition and seal | 100 scorings each |
 
-**必须专门构造的边界场景。** 随机对局很少碰到，每个场景跑 100 个种子：
+**Edge cases that must be constructed on purpose.** Random games rarely reach them. Run 100 seeds for each:
 
-- 牌组 0 张时进入盲注，牌组张数少于手牌上限。
-- 牌组 0 张时打开塔罗包。原版的跳过按钮可能要求手上有牌，那样会卡住（待核）。
-- 一回合内把牌抽光，分数够和不够各测一次。
-- The Needle 加 Hieroglyph：出牌次数是 1。
-- The Water 加 Petroglyph：弃牌次数不会变成负数。
-- The Manacle 加 Paint Brush，以及多次 Ouija 后手牌上限很小。
-- 同一商店里先买优惠券，再开包、重置或买单卡。
-- 槽位满时触发蓝封和紫封。
-- The Tooth 把钱扣成负数后进商店。
-- The Serpent 抽到牌库见底。
+- Entering a blind with 0 cards in the deck, and with fewer cards than the hand size.
+- Opening an Arcana pack with 0 cards in the deck. The original skip button may require cards in hand, which would get stuck (to verify).
+- Drawing the whole deck within one round, once with enough score and once without.
+- The Needle with Hieroglyph: 1 hand.
+- The Water with Petroglyph: discards do not go negative.
+- The Manacle with Paint Brush, and a very small hand size after several Ouijas.
+- Buying a voucher first, then opening packs, rerolling or buying single cards in the same shop.
+- Triggering Blue and Purple Seals with full slots.
+- Entering the shop after The Tooth pushed money below zero.
+- Drawing the deck empty against The Serpent.
 
-另外检查一条不变量：任何没结束的局面，`legal_actions()` 都不为空。
+One invariant is checked as well: in any unfinished state, `legal_actions()` is not empty.
 
-**零差异能说明多少。** 连续 n 步零差异，只能以 95% 的把握说差异率低于 3/n。100 万步对应百万分之三。
+**What zero differences can prove.** n consecutive steps with zero differences only show, with 95% confidence, that the difference rate is below 3/n. One million steps correspond to 3 in a million.
 
-### 8.2 蒙特卡洛：换成快速随机数后，概率不变
+### 8.2 Monte Carlo: probabilities unchanged with fast random numbers
 
-逻辑核验用的是原版随机数，训练时会换成快速随机数。蒙特卡洛负责证明这次替换没有改变概率。
+Logic checks use the original random numbers, while training uses fast ones. Monte Carlo has to prove that this swap does not change any probability.
 
-替换的前提已经检查过。用 1,000 万个随机种子测试 6 条原版随机流，每条 2 亿次：
+The premise of the swap has already been checked with 10 million random seeds on 6 original random streams, 200 million draws each:
 
-- 分布均匀，卡方检验没有异常。
-- 玻璃牌上一次碎了之后，碎裂率是 25.005%；上一次没碎，是 24.993%。没有发现前后关联。
-- 幸运牌两种奖励同时触发占 1.3341%，独立时的理论值是 1.3333%。
+- The distribution is uniform, with nothing unusual in the chi-square test.
+- Glass cards break 25.005% of the time after a break and 24.993% after no break. No correlation between successive draws was found.
+- Both Lucky card rewards trigger together 1.3341% of the time; the theoretical value for independent events is 1.3333%.
 
-**判定标准**：
+**Criteria**:
 
-- 每个事件抽 2,000 万次。
-- 99.9% 置信区间必须整个落在理论值的 ±2% 以内（相对误差）。概率低于 1% 的事件放宽到 ±5%。
-- 只看“差异不显著”不够，那可能只是样本太少。
+- Draw each event 20 million times.
+- The whole 99.9% confidence interval must lie within ±2% of the theoretical value (relative error). For events with a probability below 1% the limit is ±5%.
+- "No significant difference" is not enough; it may only mean that the sample is too small.
 
-| 事件 | 理论值 |
+| Event | Theoretical value |
 |---|---|
-| 商店单卡是塔罗牌、星球牌 | 各 50% * |
-| 买了 Tarot Merchant、Tarot Tycoon 后，塔罗牌占比 | 70.59%、88.89% * |
-| 卡包是塔罗、星球、标准 | 各 31.75% |
-| 卡包是幻灵 | 4.74% |
-| 星球包、幻灵包单张是 Black Hole | 0.3% 或 0，看 7.2 第 1 条 * |
-| 前三类卡包的普通、巨型、超级 | 61.54%、30.77%、7.69% |
-| 幻灵包的普通、巨型、超级 | 61.86%、30.93%、7.22% |
-| 标准包单张带强化 | 40%，8 种均分 |
-| 标准包单张是闪箔、镭射、多彩 | 4%、2.8%、1.2% |
-| 标准包单张带蜡封 | 20%，4 种均分 |
-| 玻璃牌碎裂 | 25% |
-| 幸运牌加 20 倍率、得 $20 | 20%、6.67% |
-| The Wheel 让牌背面朝下 | 14.29% |
-| Aura 给闪箔、镭射、多彩 | 50%、35%、15% * |
-| Sigil 的花色、Ouija 的点数 | 各 25%、各 7.69% |
-| 底注 1 的标签，之后的标签 | 各 10%、各 6.25% |
-| 第一张优惠券 | 16 种一级券各 6.25% |
-| 底注 1 的第一个 Boss | 8 种各 12.5% |
-| 第八底注的 Boss | 2 种各 50% * |
+| A single shop card is a Tarot, a Planet | 50% each * |
+| Share of Tarot cards after Tarot Merchant, Tarot Tycoon | 70.59%, 88.89% * |
+| A pack is Arcana, Celestial, Standard | 31.75% each |
+| A pack is Spectral | 4.74% |
+| A single card in a Celestial or Spectral pack is Black Hole | 0.3% or 0, see 7.2 item 1 * |
+| Normal, Jumbo, Mega among the first three kinds of pack | 61.54%, 30.77%, 7.69% |
+| Normal, Jumbo, Mega among Spectral packs | 61.86%, 30.93%, 7.22% |
+| A single Standard pack card is enhanced | 40%, split evenly over 8 kinds |
+| A single Standard pack card is Foil, Holographic, Polychrome | 4%, 2.8%, 1.2% |
+| A single Standard pack card has a seal | 20%, split evenly over 4 kinds |
+| A Glass card breaks | 25% |
+| A Lucky card gives +20 Mult, gives $20 | 20%, 6.67% |
+| The Wheel turns a card face down | 14.29% |
+| Aura gives Foil, Holographic, Polychrome | 50%, 35%, 15% * |
+| Sigil's suit, Ouija's rank | 25% each, 7.69% each |
+| Tags in Ante 1, tags afterwards | 10% each, 6.25% each |
+| The first voucher | 6.25% for each of the 16 tier-1 vouchers |
+| The first Boss in Ante 1 | 12.5% for each of 8 |
+| The Ante 8 Boss | 50% for each of 2 * |
 
-带 * 的理论值依赖待核条目，M1 确认后再定。
+Theoretical values marked * depend on items to verify and are fixed once M1 has confirmed them.
 
-还要检查两类组合情况：
+Two kinds of combined behaviour are checked too:
 
-- **条件概率**：卡包内不重复、已有的牌不再出现、Boss 不重复、二级券需要先买一级券。
-- **整局统计**：同一个固定策略，用两套随机数各跑 100 万局，比较到达的底注、资金和见到的幻灵包数量。
+- **Conditional probabilities**: no duplicates within a pack, owned cards do not appear again, Bosses do not repeat, tier-2 vouchers require their tier-1 voucher.
+- **Whole-game statistics**: play 1 million games with the same fixed policy on each source of random numbers and compare the Ante reached, money and the number of Spectral packs seen.
 
-### 8.3 真机抽查：确认标准答案本身没被改坏
+### 8.3 Real-game spot checks: confirm the ground truth itself was not broken
 
-原版驱动把画面和时间都换掉了，可能引入错误，所以要和真机对一次。
+The original-game driver replaces all graphics and timing, which could introduce errors, so it must be compared with the real game once.
 
-- 用 Lovely 往 Windows 的游戏里注入一个小 mod，不装 Steamodded。
-- 这个 mod 只做三件事：用指定种子和目标分系数开无小丑，按文件里的动作执行，每步写状态日志。
-- 动作由模拟器生成，不用手打。
-- 共 20 局，至少 5 局走完八个底注，逐步比较，零差异算通过。
+- Use Lovely to inject a small mod into the Windows game, without installing Steamodded.
+- The mod does only three things: start Jokerless with a given seed and target score factor, execute actions from a file, and write a state log at every step.
+- The simulator generates the actions; nobody has to play by hand.
+- 20 games in total, at least 5 of them finishing all eight Antes, compared step by step. Zero differences is a pass.
 
-## 9. 为训练预留的接口
+## 9. Interfaces reserved for training
 
-| 接口 | 用途 |
+| Interface | Purpose |
 |---|---|
-| `reset(seed, start_state, score_scale)` | `start_state` 可以指定牌组、优惠券、资金、牌型等级和消耗牌。`score_scale` 用于课程学习：始终打满八个底注，目标分从 0.2 倍逐步升到 1 倍 |
-| `legal_actions()`、`step(action)`、`observe()` | 基本循环 |
-| `clone()`、`resample_hidden()` | 出牌搜索要复制局面并重新打乱看不见的牌，否则会偷看牌库顺序 |
-| `set_boss(key)` | 训练时均匀抽取 Boss，避免少见的练不到 |
+| `reset(seed, start_state, score_scale)` | `start_state` can set the deck, vouchers, money, poker hand levels and consumables. `score_scale` is for curriculum learning: always play all eight Antes while the target rises gradually from 0.2x to 1x |
+| `legal_actions()`, `step(action)`, `observe()` | The basic loop |
+| `clone()`, `resample_hidden()` | Play search has to copy the state and reshuffle the unseen cards, otherwise it peeks at the deck order |
+| `set_boss(key)` | Draw Bosses uniformly during training so that the rare ones get practice |
 
-环境只返回通关 1、失败 0，以及每步的事件记录。引导用的奖励写在训练代码里，不进环境。
+The environment returns only 1 for a win and 0 for a loss, plus a record of events for each step. Shaping rewards belong in the training code, not in the environment.
 
-## 10. 需要你决定的事
+## 10. Decisions for you
 
-| 问题 | 默认做法 | 影响 |
+| Question | Default | Impact |
 |---|---|---|
-| 虚拟机是 WSL2，还是 VMware 或 VirtualBox | 按 WSL2 写 | 只影响复制文件和以后用显卡 |
-| 背面朝下的牌，允许 AI 用排序推断吗？真人可以在按点数和按花色排序之间切换来猜 | 第一版不允许 | 涉及 The House、The Wheel、The Fish、The Mark，胜率会略微偏低 |
-| 优惠券按全部解锁算吗 | 是 | 存档没全解锁时，真机概率会不同 |
-| 模拟器用 Rust 吗 | 是 | 换成 C++ 加 pybind11 也可以，其余不变 |
+| Is the VM WSL2, or VMware or VirtualBox | Written for WSL2 | Only affects copying files and later GPU use |
+| May the AI use sorting to infer face-down cards? A human can switch between sorting by rank and by suit to guess them | Not in the first version | Concerns The House, The Wheel, The Fish and The Mark; the win rate will be slightly lower |
+| Treat all vouchers as unlocked | Yes | If the save has not unlocked everything, real-game probabilities differ |
+| Write the simulator in Rust | Yes | C++ with pybind11 would also work; nothing else changes |
 
-## 附录 A：随机数参考实现（已通过测试）
+## Appendix A: random number reference implementation (tests pass)
 
-放到 `engine/src/rng.rs`。验证情况：
+Goes into `engine/src/rng.rs`. Verification so far:
 
-- 和 LuaJIT 2.1 比较 60,001 个种子、约 120 万次调用（含 12 万次洗牌），零差异。
-- 下面 4 个测试全部通过，前 3 个用的是真实对局数据。
+- Compared with LuaJIT 2.1 on 60,001 seeds and about 1.2 million calls (including 120,000 shuffles), with zero differences.
+- All 4 tests below pass. The first 3 use data from real games.
 
 ```rust
 use std::{collections::HashMap, f64::consts::PI};
 
-/// 字符串 → [0,1)。Lua 的 `x % 1` 等于 x - floor(x)。
+/// String → [0,1). Lua's `x % 1` equals x - floor(x).
 pub fn pseudohash(s: &str) -> f64 {
     let mut num = 1.0f64;
     for (i, &b) in s.as_bytes().iter().enumerate().rev() {
@@ -460,7 +460,7 @@ pub fn pseudohash(s: &str) -> f64 {
     num
 }
 
-/// LuaJIT 2.1 的 math.random（Tausworthe，周期 2^223）
+/// LuaJIT 2.1's math.random (Tausworthe, period 2^223)
 pub struct LuaRandom([u64; 4]);
 impl LuaRandom {
     pub fn new(mut d: f64) -> Self {
@@ -486,21 +486,21 @@ impl LuaRandom {
         }
         r
     }
-    /// math.random()，范围 [0,1)
+    /// math.random(), range [0,1)
     pub fn f64(&mut self) -> f64 {
         f64::from_bits((self.step() & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000) - 1.0
     }
-    /// math.random(n)，范围 1..=n
+    /// math.random(n), range 1..=n
     pub fn int(&mut self, n: usize) -> usize { (self.f64() * n as f64).floor() as usize + 1 }
 }
 
-/// 一局游戏的全部随机流：每个 key 一条
+/// All random streams of one game: one per key
 pub struct Streams { seed: String, hashed: f64, state: HashMap<String, f64> }
 impl Streams {
     pub fn new(seed: &str) -> Self {
         Self { seed: seed.into(), hashed: pseudohash(seed), state: HashMap::new() }
     }
-    /// 对应原版 pseudoseed(key)，每调用一次，这条流前进一步
+    /// The original pseudoseed(key); each call advances the stream by one step
     pub fn seed(&mut self, key: &str) -> f64 {
         let seed = &self.seed;
         let st = self.state.entry(key.into()).or_insert_with(|| pseudohash(&format!("{key}{seed}")));
@@ -510,7 +510,7 @@ impl Streams {
     }
     pub fn roll(&mut self, key: &str) -> f64 { LuaRandom::new(self.seed(key)).f64() }
     pub fn pick(&mut self, key: &str, n: usize) -> usize { LuaRandom::new(self.seed(key)).int(n) }
-    /// 对应 pseudoshuffle：先按创建顺序排好再洗
+    /// The original pseudoshuffle: sort by creation order first, then shuffle
     pub fn shuffle<T>(&mut self, v: &mut [T], key: &str) {
         let mut g = LuaRandom::new(self.seed(key));
         for i in (1..v.len()).rev() { let j = g.int(i + 1) - 1; v.swap(i, j); }
@@ -521,21 +521,21 @@ impl Streams {
 mod tests {
     use super::*;
 
-    /// 真实对局 BBBBBBB（红牌组）：开局 8 张、打出 5 张后补的 5 张、弃 4 张后补的 4 张
+    /// Real game BBBBBBB (Red Deck): the opening 8 cards, 5 drawn after playing 5, 4 drawn after discarding 4
     #[test]
     fn draws_match_real_run() {
         let mut deck: Vec<String> = "CDHS".chars()
             .flat_map(|s| "23456789AJKQT".chars().map(move |r| format!("{s}{r}")))
             .collect();
         Streams::new("BBBBBBB").shuffle(&mut deck, "nr1");
-        deck.reverse(); // 从牌堆末尾开始抽
+        deck.reverse(); // draw from the end of the pile
         let sorted = |v: &[String]| { let mut v = v.to_vec(); v.sort(); v.join(" ") };
         assert_eq!(sorted(&deck[0..8]), "C6 CA CQ D6 D7 DJ H3 S5");
         assert_eq!(sorted(&deck[8..13]), "C8 D8 H2 SJ ST");
         assert_eq!(sorted(&deck[13..17]), "C9 S3 S7 SK");
     }
 
-    /// 真实对局 VEBROR8：超级塔罗包 = 命运之轮、太阳、星星、倒吊人、战车（塔罗编号 1 到 22）
+    /// Real game VEBROR8: Mega Arcana pack = Wheel of Fortune, Sun, Star, Hanged Man, Chariot (Tarot numbers 1 to 22)
     #[test]
     fn arcana_pack_matches_real_run() {
         let mut s = Streams::new("VEBROR8");
@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(got, [11, 20, 18, 13, 8]);
     }
 
-    /// 真实对局 7IDNRIV：超级星球包第 3 张是黑洞（判定值大于 0.997）
+    /// Real game 7IDNRIV: the 3rd card of a Mega Celestial pack is Black Hole (roll above 0.997)
     #[test]
     fn black_hole_matches_real_run() {
         let mut s = Streams::new("7IDNRIV");
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!(hit, [false, false, true, false, false]);
     }
 
-    /// 哈希退化成 NaN 的种子，每次都得到同一个结果
+    /// A seed whose hash degenerates to NaN always gives the same result
     #[test]
     fn nan_seed_is_constant() {
         let mut s = Streams::new("XEQH7CP9");
@@ -560,33 +560,33 @@ mod tests {
 }
 ```
 
-**不要改掉 `format!("{:.13}")` 这一步。** 换成 `round(x * 1e13) / 1e13` 看起来等价，但实测约每 2,600 次调用就有一次不同，一局之内就可能走偏。
+**Do not replace the `format!("{:.13}")` step.** `round(x * 1e13) / 1e13` looks equivalent, but in practice it differs about once every 2,600 calls, enough to go off course within a single game.
 
-已经和真实对局对上的随机流（名称末尾的 1 是底注）：
+Random streams already matched against real games (the 1 at the end of a name is the Ante):
 
-| 随机流 | 用途 | 对上的记录 |
+| Stream | Used for | Matching record |
 |---|---|---|
-| `nr1` | 每回合开始洗牌 | BBBBBBB 的 17 张抽牌 |
-| `cdt1` | 商店单卡的类别 | BBBBBBB：一张星球牌、一张小丑 |
-| `Planetsho1` | 商店里的星球牌 | BBBBBBB：Neptune |
-| `Voucher1` | 优惠券 | BBBBBBB：Hieroglyph |
-| `shop_pack1` | 商店里的卡包 | BBBBBBB：标准包；QKNXF682：塔罗包 |
-| `Tarotar11` | 塔罗包里的牌 | VEBROR8 的 5 张；QKNXF682 的第 1 张 |
-| `soul_Planet1` | 星球包里的黑洞 | 7IDNRIV 的第 3 张 |
+| `nr1` | Shuffle at the start of each round | 17 draws in BBBBBBB |
+| `cdt1` | Category of a single shop card | BBBBBBB: one Planet card, one Joker |
+| `Planetsho1` | Planet cards in the shop | BBBBBBB: Neptune |
+| `Voucher1` | Voucher | BBBBBBB: Hieroglyph |
+| `shop_pack1` | Packs in the shop | BBBBBBB: Standard pack; QKNXF682: Arcana pack |
+| `Tarotar11` | Cards in an Arcana pack | The 5 cards in VEBROR8; the 1st card in QKNXF682 |
+| `soul_Planet1` | Black Hole in a Celestial pack | The 3rd card in 7IDNRIV |
 
-其余随机流的名称在 M1 从源码导出。
+M1 exports the names of the remaining streams from the source.
 
-## 附录 B：来源
+## Appendix B: sources
 
-- 随机数机制，基于 1.0.1o-FULL 源码：[Balatro Pseudorandom](https://rennsax.com/posts/balatro-pseudorandom/)
-- 真实对局记录：[BalatroBench](https://github.com/coder/balatrobench) 测试目录里的 BBBBBBB 日志；[BalatroBot](https://github.com/coder/balatrobot) 的 `test_pack.py` 和 `fixtures.json`。两者运行的都是装了 Steamodded 的真实游戏，用的是红牌组，不是无小丑
-- 无小丑禁用项：[Dot Esports 挑战列表](https://dotesports.com/indies/news/balatro-deck-list-how-to-unlock)、[1.0.1 补丁说明](https://press-start.com.au/news/2024/04/08/the-latest-balatro-update-has-some-massive-changes-that-should-make-winning-easier/)
-- 权重和概率：[RNG Mechanics Guide](https://gameplay.tips/guides/balatro-rng-mechanics-guide.html)、[Immolate](https://github.com/SpectralPack/Immolate)
-- 牌抽光、手牌上限为 0 时判负：[抽光牌库](https://steamcommunity.com/app/2379780/discussions/0/4346606879508199022)、[手牌上限为 0](https://steamcommunity.com/app/2379780/discussions/0/4364626769118438446/)
-- 优惠券效果：[BalatroBot API 文档](https://coder.github.io/balatrobot/api)
-- Boss 效果和最低底注：[Every Boss Blind](https://gameranx.com/features/id/495212/article/balatro-every-boss-blind-explained/)
-- 原版代码片段（黑洞条件、Boss 抽取、玻璃碎裂），引自补丁文件：[Steamodded](https://github.com/Steamodded/smods)
-- 用排序推断背面朝下的牌：[Epic Games 入门指南](https://store.epicgames.com/news/the-basics-of-balatro-guide-essential-tips-and-strategies-for-your-first-runs?lang=en-US)
-- 无界面版的时间陷阱：[Debug the Spire](https://dev.to/doronsinger/part-5-debug-the-spire-1pjl)
-- 1.1 的发布状态：[Balatro HQ](https://balatrohq.com/news/patches/)
-- WSL 文件位置建议：[Microsoft Learn](https://learn.microsoft.com/en-us/windows/wsl/setup/environment)
+- Random number mechanism, based on the 1.0.1o-FULL source: [Balatro Pseudorandom](https://rennsax.com/posts/balatro-pseudorandom/)
+- Real game records: the BBBBBBB log in the test directory of [BalatroBench](https://github.com/coder/balatrobench); `test_pack.py` and `fixtures.json` in [BalatroBot](https://github.com/coder/balatrobot). Both ran the real game with Steamodded and the Red Deck, not Jokerless
+- Jokerless ban list: [Dot Esports challenge list](https://dotesports.com/indies/news/balatro-deck-list-how-to-unlock), [1.0.1 patch notes](https://press-start.com.au/news/2024/04/08/the-latest-balatro-update-has-some-massive-changes-that-should-make-winning-easier/)
+- Weights and probabilities: [RNG Mechanics Guide](https://gameplay.tips/guides/balatro-rng-mechanics-guide.html), [Immolate](https://github.com/SpectralPack/Immolate)
+- Losing when the cards run out or the hand size is 0: [running out of cards](https://steamcommunity.com/app/2379780/discussions/0/4346606879508199022), [hand size 0](https://steamcommunity.com/app/2379780/discussions/0/4364626769118438446/)
+- Voucher effects: [BalatroBot API documentation](https://coder.github.io/balatrobot/api)
+- Boss effects and minimum Antes: [Every Boss Blind](https://gameranx.com/features/id/495212/article/balatro-every-boss-blind-explained/)
+- Fragments of the original code (Black Hole condition, Boss draw, Glass breaking), quoted from patch files: [Steamodded](https://github.com/Steamodded/smods)
+- Inferring face-down cards from sorting: [Epic Games beginner's guide](https://store.epicgames.com/news/the-basics-of-balatro-guide-essential-tips-and-strategies-for-your-first-runs?lang=en-US)
+- The timing trap in headless versions: [Debug the Spire](https://dev.to/doronsinger/part-5-debug-the-spire-1pjl)
+- Release status of 1.1: [Balatro HQ](https://balatrohq.com/news/patches/)
+- Advice on WSL file locations: [Microsoft Learn](https://learn.microsoft.com/en-us/windows/wsl/setup/environment)

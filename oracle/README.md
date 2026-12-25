@@ -1,6 +1,6 @@
-# 原版驱动
+# Original-game driver
 
-无界面运行解包后的原版代码，给出标准答案。需要 `vendor/balatro_src`，准备方法见 [docs/VERSION.md](../docs/VERSION.md)。
+Runs the unpacked original code headless and provides the ground truth. Needs `vendor/balatro_src`; section 3.2 of [docs/PLAN.md](../docs/PLAN.md) explains how to prepare it.
 
 ```python
 from client import Oracle
@@ -10,45 +10,45 @@ with Oracle() as o:
     state = o.step("play", cards=[1, 2])
 ```
 
-也可以直接运行 `oracle/luajit oracle/driver.lua vendor/balatro_src tables`，每行一个 JSON 命令，每行一个 JSON 回复。设置 `ORACLE_DEBUG=1` 时，原版的 `print` 输出到标准错误。
+You can also run `oracle/luajit oracle/driver.lua vendor/balatro_src tables` directly, with one JSON command per line in and one JSON reply per line out. With `ORACLE_DEBUG=1`, the original `print` output goes to standard error.
 
-## 命令
+## Commands
 
-| 命令 | 参数 | 作用 |
+| Command | Parameters | Effect |
 |---|---|---|
-| `start` | `seed`；可选 `speed`（默认 4）、`score_scale` | 用指定种子开无小丑。`score_scale` 缩放目标分，只供测试 |
-| `step` | `action` 和动作参数 | 执行一个动作，推进到下一次需要决定时 |
-| `dump` | 可选 `wait` | 返回状态。`wait` 表示先空转若干帧 |
-| `set_state` | `state` | 直接改状态，字段见 `driver.lua` 的 `simple` 和 `commands.set_state` |
-| `call` | `func`、`args`；可选 `settle` | 调用原版函数，如 `G.GAME.blind:get_type`。参数 `{"$": "G.hand.cards.1"}` 表示原版对象 |
+| `start` | `seed`; optional `speed` (default 4), `score_scale` | Start Jokerless with the given seed. `score_scale` scales the target score, for testing only |
+| `step` | `action` and its parameters | Execute one action and advance to the next decision |
+| `dump` | optional `wait` | Return the state. `wait` idles for some frames first |
+| `set_state` | `state` | Change the state directly. For the fields see `simple` and `commands.set_state` in `driver.lua` |
+| `call` | `func`, `args`; optional `settle` | Call an original function such as `G.GAME.blind:get_type`. The argument `{"$": "G.hand.cards.1"}` refers to an original object |
 
-`score_batch` 供 `diff/` 批量对照计分用，格式见 [lib/score_batch.lua](lib/score_batch.lua)。它跳过动画，用完进程就退出。
+`score_batch` is used by `diff/` to compare scoring in bulk. Its format is in [lib/score_batch.lua](lib/score_batch.lua). It skips animations, and the process exits when it is done.
 
-成功时返回 `{"ok":true,"frames":…,"state":…,"result":…}`。动作不合法时返回 `{"ok":false,"illegal":原因}`，状态不变。其他错误返回 `{"ok":false,"error":原因}`，这时应当重启驱动。加上 `"quiet":true` 则只返回阶段，不返回完整状态。
+Success returns `{"ok":true,"frames":…,"state":…,"result":…}`. An illegal action returns `{"ok":false,"illegal":reason}` and leaves the state unchanged. Any other error returns `{"ok":false,"error":reason}`, after which the driver should be restarted. With `"quiet":true` only the phase is returned, not the full state.
 
-## 动作
+## Actions
 
-`play_blind`、`skip_blind`、`reroll_boss`、`play {cards}`、`discard {cards}`、`buy_card {index}`、`buy_and_use {index}`、`buy_voucher {index}`、`open_pack {index}`、`reroll`、`leave_shop`、`pick {index, targets}`、`skip_pack`、`use {index, targets}`、`sell {index}`
+`play_blind`, `skip_blind`, `reroll_boss`, `play {cards}`, `discard {cards}`, `buy_card {index}`, `buy_and_use {index}`, `buy_voucher {index}`, `open_pack {index}`, `reroll`, `leave_shop`, `pick {index, targets}`, `skip_pack`, `use {index, targets}`, `sell {index}`
 
-- 位置都从 1 开始，对应状态里各数组的顺序。
-- `cards` 和 `targets` 的次序就是想要的从左到右的次序，驱动会先换好位置，相当于玩家拖动手牌。Death 把左边的牌变成右边那张。
-- 结算领钱自动完成。
+- Positions start at 1 and follow the order of the arrays in the state. (The Python training interface starts at 0.)
+- The order of `cards` and `targets` is the desired left-to-right order. The driver rearranges the cards first, as if the player dragged them. Death turns the left card into the right one.
+- Cashing out is automatic.
 
-## 和直接玩原版的区别
+## Differences from playing the original
 
-- 没有画面、声音和存档；时间由驱动按每帧 1/60 秒推进，不读真实时钟。
-- 内容全部解锁，教程已完成，动画 4 倍速。
-- 牌型表按游戏自带 LuaJIT 的顺序遍历（MECHANICS 第 19 条）。
-- 牌组 0 张时允许跳过卡包（[docs/DIVERGENCES.md](../docs/DIVERGENCES.md)）。
+- No graphics, sound or saves. The driver advances time by 1/60 second per frame and never reads the real clock.
+- Everything is unlocked, the tutorial is completed and animations run at 4x speed.
+- The poker hand table is iterated in the order of the LuaJIT shipped with the game (MECHANICS item 19).
+- Packs can be skipped with 0 cards in the deck ([docs/DIVERGENCES.md](../docs/DIVERGENCES.md)).
 
-## 真机抽查（`real/`）
+## Real-game spot checks (`real/`)
 
-确认驱动把画面和时间换掉以后没有改变结果（PLAN 8.3 节）。需要 WSL2、Windows 上的游戏，和 [lovely 0.10.0](https://github.com/ethangreen-dev/lovely-injector/releases/tag/v0.10.0) 的 `winmm.dll`（压缩包 SHA-256 `7f481f984ab8ee633c90ce18220c88a2da8f93ca86b6c3e3ff70a725c05807ab`）。
+These confirm that replacing graphics and timing in the driver did not change any result (PLAN section 8.3). You need WSL2, the game on Windows, and `winmm.dll` from [lovely 0.10.0](https://github.com/ethangreen-dev/lovely-injector/releases/tag/v0.10.0) (archive SHA-256 `7f481f984ab8ee633c90ce18220c88a2da8f93ca86b6c3e3ff70a725c05807ab`).
 
 ```bash
-cargo run --release -p balatro-diff -- --probe-plan <目录> --jobs 4    # 生成 20 局的动作
-oracle/real/run.sh <winmm.dll> <目录> 4                                # 真机运行，桌面上会出现 4 个窗口
-cargo run --release -p balatro-diff -- --probe-check <目录> --jobs 4   # 逐步核对日志
+cargo run --release -p balatro-diff -- --probe-plan <dir> --jobs 4    # generate the actions of 20 games
+oracle/real/run.sh <winmm.dll> <dir> 4                                # run the real game; 4 windows appear on the desktop
+cargo run --release -p balatro-diff -- --probe-check <dir> --jobs 4   # check the logs step by step
 ```
 
-`run.sh` 只使用 Windows 临时目录里的游戏副本，用完删除；Steam 里的游戏不改动，存档写在副本自己的目录里。副本不带 Steam 的 DLL，由 `probe.lua` 换成空模块，所以不会影响成就和云存档。牌型的遍历顺序用游戏自己的，不做替换。
+`run.sh` uses only a copy of the game in the Windows temp directory and deletes it afterwards. The Steam installation is not modified, and saves go into the copy's own directory. The copy has no Steam DLL; `probe.lua` replaces it with an empty module, so achievements and cloud saves are not affected. Poker hands are iterated in the game's own order, with no replacement.

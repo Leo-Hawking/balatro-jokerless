@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>无小丑模拟器验证报告</title>
+<title>Jokerless simulator verification</title>
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#0f1614);--ink:light-dark(#14201c,#e8efeb);--mute:light-dark(#53625c,#a3b3ac);
 --line:light-dark(#d5ddd9,#2c3a35);--soft:light-dark(#eef6e2,#1a2622);--bar:light-dark(#00695a,#7fd1bd);--warn:light-dark(#c23b22,#ff8a73)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:16px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Inter","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Inter",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(32px,5vw,64px) max(5vw,16px)}
 .band>*{max-width:1120px;margin-inline:auto}
 .top{background:#00463c;color:#fff}
@@ -39,7 +39,7 @@ th,td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:
 th{font-weight:650;color:var(--mute)}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .soft{background:var(--soft)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px 56px}
-.bars{display:grid;grid-template-columns:12em 1fr 8.5em;gap:10px 14px;align-items:center;margin-block:18px;font-size:15px}
+.bars{display:grid;grid-template-columns:13em 1fr 8.5em;gap:10px 14px;align-items:center;margin-block:18px;font-size:15px}
 .bars i{display:block;height:20px;background:var(--bar);border-radius:0 3px 3px 0;min-width:2px}
 .bars span:nth-child(3n){text-align:right;font-variant-numeric:tabular-nums}
 .limits li{margin-bottom:10px}.limits b{color:var(--warn)}
@@ -53,126 +53,126 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;overflow-wrap:a
 </head>
 <body>
 <header class="band top">
-<h1>模拟器与原版逐步一致，可以开始跑基线</h1>
-<p>《小丑牌》“无小丑”挑战模拟器 v1.0，对照原版 1.0.1o-FULL。第一阶段 M0 到 M6 全部完成。报告日期 2026-12-25。</p>
-<div class="chain" role="img" aria-label="验证链条：真机与无界面原版逐步比对，无界面原版与 Rust 模拟器逐步比对，原版随机数与快速随机数比较概率">
-<div><b>真机游戏</b><span>Windows 版，画面和时间都是真实的</span></div>
-<em class="link both">20 局逐步比对<br>零差异</em>
-<div><b>无界面原版</b><span>同一份 Lua 源码，去掉画面和声音，充当标准答案</span></div>
-<em class="link both">100 万步逐步比对<br>零差异</em>
-<div><b>Rust 模拟器</b><span>使用原版随机数，同一种子结果相同</span></div>
-<em class="link">概率比较<br>全部通过</em>
-<div><b>训练用模拟器</b><span>同一套规则，换成快速随机数</span></div>
+<h1>The simulator matches the original step by step and is ready for a baseline</h1>
+<p>Simulator v1.0 for Balatro's Jokerless challenge, compared with the original 1.0.1o-FULL. Phase 1, M0 to M6, is complete. Report date: 2026-12-25.</p>
+<div class="chain" role="img" aria-label="Verification chain: the real game and the headless original are compared step by step, the headless original and the Rust simulator are compared step by step, and the original and fast random numbers are compared by probability">
+<div><b>Real game</b><span>Windows version with real graphics and timing</span></div>
+<em class="link both">20 games<br>step by step<br>0 differences</em>
+<div><b>Headless original</b><span>The same Lua source without graphics or sound; serves as the ground truth</span></div>
+<em class="link both">1 million steps<br>0 differences</em>
+<div><b>Rust simulator</b><span>With the original random numbers; same seed, same result</span></div>
+<em class="link">Probabilities<br>all pass</em>
+<div><b>Training simulator</b><span>The same rules with fast random numbers</span></div>
 </div>
 <div class="figs">
-<div><b>1,004,488</b><span>步整局回放，11,139 局，0 局不一致</span></div>
-<div><b>100 万手</b><span>随机牌计分，与原版零差异</span></div>
-<div><b>1,711</b><span>步真机比对，20 局，零差异</span></div>
-<div><b>320 万步/秒</b><span>Rust，16 线程，每步都观察</span></div>
+<div><b>1,004,488</b><span>replayed steps in 11,139 full games, 0 games with differences</span></div>
+<div><b>1 million</b><span>random hands scored with zero differences from the original</span></div>
+<div><b>1,711</b><span>steps compared with the real game in 20 games, zero differences</span></div>
+<div><b>3.2M</b><span>steps per second in Rust with 16 threads, observing every step</span></div>
 </div>
 </header>
 
 <section class="band">
-<nav aria-label="目录"><a href="#built">实现了什么</a><a href="#verify">怎么验证的</a><a href="#leak">信息泄露</a><a href="#speed">吞吐量</a><a href="#limits">局限</a><a href="#rerun">重跑</a></nav>
-<h2 id="built" style="margin-top:28px">一局完整的无小丑挑战，加上训练接口</h2>
-<p class="lead">从选盲注到打败第八底注的 Boss，15 种动作全部可用。数值由脚本从原版的表导出，不手抄。</p>
+<nav aria-label="Contents"><a href="#built">What was built</a><a href="#verify">Verification</a><a href="#leak">Information leaks</a><a href="#speed">Throughput</a><a href="#limits">Limitations</a><a href="#rerun">Rerun</a></nav>
+<h2 id="built" style="margin-top:28px">A complete Jokerless challenge with a training interface</h2>
+<p class="lead">All 15 kinds of action work, from blind select to beating the Ante 8 Boss. Values are exported from the original tables by script, never copied by hand.</p>
 <div class="wrap"><table class="stack">
-<thead><tr><th>部件</th><th>内容</th><th>位置</th></tr></thead>
+<thead><tr><th>Component</th><th>Contents</th><th>Location</th></tr></thead>
 <tbody>
-<tr><td>模拟器</td><td>牌型判断、计分、25 种 Boss、31 张优惠券、48 种消耗牌、16 种标签、商店和四类卡包；原版和快速两套随机数</td><td><code>engine/</code></td></tr>
-<tr><td>原版驱动</td><td>无界面运行解包后的原版源码，用指定种子开局、执行动作、导出完整状态</td><td><code>oracle/</code></td></tr>
-<tr><td>对照工具</td><td>计分对照、整局回放、蒙特卡洛、真机日志核对</td><td><code>diff/</code></td></tr>
-<tr><td>训练接口</td><td>Python 包 <code>balatro_rl</code>：开局、合法动作、走一步、观察、复制、重抽隐藏内容、指定 Boss</td><td><code>py/</code></td></tr>
+<tr><td>Simulator</td><td>Hand detection, scoring, 25 Bosses, 31 vouchers, 48 consumables, 16 tags, the shop and four kinds of pack; both original and fast random numbers</td><td><code>engine/</code></td></tr>
+<tr><td>Original-game driver</td><td>Runs the unpacked original source headless: starts a run from a seed, executes actions, exports the full state</td><td><code>oracle/</code></td></tr>
+<tr><td>Comparison tools</td><td>Scoring comparison, full replays, Monte Carlo, checking real-game logs</td><td><code>diff/</code></td></tr>
+<tr><td>Training interface</td><td>Python package <code>balatro_rl</code>: start, legal actions, step, observe, clone, resample hidden content, set the Boss</td><td><code>py/</code></td></tr>
 </tbody></table></div>
 <div class="wrap"><table class="stack">
-<thead><tr><th>里程碑</th><th>通过标准</th><th>结果</th></tr></thead>
+<thead><tr><th>Milestone</th><th>Pass criteria</th><th>Result</th></tr></thead>
 <tbody>
-<tr><td>M0 环境</td><td>版本和哈希已记录，参考实现的 4 个测试通过</td><td>达到</td></tr>
-<tr><td>M1 规则表</td><td>23 条待核细节都有源码位置和结论</td><td>达到，其中 4 条与原先预期不同或原先未定，以源码为准</td></tr>
-<tr><td>M2 原版驱动</td><td>15 种动作都能执行，同一输入跑两遍状态相同</td><td>达到</td></tr>
-<tr><td>M3 计分核心</td><td>100 万手与原版零差异</td><td>达到</td></tr>
-<tr><td>M4 完整对局</td><td>100 万步零差异，覆盖表达标</td><td>达到。M6 改动引擎后又用新种子重跑一遍，仍是零差异</td></tr>
-<tr><td>M5 概率与真机</td><td>所有事件通过，真机 20 局零差异</td><td>达到</td></tr>
-<tr><td>M6 训练接口</td><td>信息泄露测试通过，吞吐量有实测数字</td><td>达到</td></tr>
+<tr><td>M0 Environment</td><td>Version and hash recorded; the 4 tests of the reference implementation pass</td><td>Met</td></tr>
+<tr><td>M1 Rule tables</td><td>Source location and conclusion for all 23 details to verify</td><td>Met. 4 of them differed from the expectation or had been undecided; the source decides</td></tr>
+<tr><td>M2 Original-game driver</td><td>All 15 actions can be executed; the same input gives the same state twice</td><td>Met</td></tr>
+<tr><td>M3 Scoring core</td><td>1 million hands with zero differences from the original</td><td>Met</td></tr>
+<tr><td>M4 Full game</td><td>1 million steps with zero differences; coverage table met</td><td>Met. Rerun with a new seed after the engine changes in M6, again with zero differences</td></tr>
+<tr><td>M5 Probability and real game</td><td>All events pass; 20 real games with zero differences</td><td>Met</td></tr>
+<tr><td>M6 Training interface</td><td>Information-leak tests pass; throughput measured</td><td>Met</td></tr>
 </tbody></table></div>
 </section>
 
 <section class="band soft">
-<h2 id="verify">怎么验证的</h2>
-<p class="lead">原版的随机结果完全由种子决定，所以能要求每一步的完整状态都相等，不必靠统计。</p>
-<h3>整局回放：少见的情况都碰到过足够多次</h3>
-<p>每一步比较进度、资金、牌库顺序、每张牌的属性、商店、卡包和每条随机流。下面是最近一次运行中，各类里出现次数最少的一项。</p>
+<h2 id="verify">How it was verified</h2>
+<p class="lead">In the original, the seed fully determines every random result, so the full state can be required to match at every step, without statistics.</p>
+<h3>Full replays: rare situations came up often enough</h3>
+<p>Every step compares progress, money, deck order, the attributes of every card, the shop, packs and every random stream. The table shows the least frequent item of each kind in the latest run.</p>
 <div class="wrap"><table>
-<thead><tr><th>覆盖对象</th><th class="n">项数</th><th class="n">每项要求</th><th class="n">最少的一项</th></tr></thead>
+<thead><tr><th>Subject</th><th class="n">Items</th><th class="n">Required</th><th class="n">Lowest</th></tr></thead>
 <tbody>
-<tr><td>消耗牌，分阶段</td><td class="n">261</td><td class="n">100</td><td class="n">221</td></tr>
-<tr><td>盲注，含 25 种 Boss，按手数</td><td class="n">27</td><td class="n">1,000</td><td class="n">1,463</td></tr>
-<tr><td>优惠券</td><td class="n">31</td><td class="n">100</td><td class="n">295</td></tr>
-<tr><td>优惠券与 Boss 组合</td><td class="n">27</td><td class="n">100</td><td class="n">210</td></tr>
-<tr><td>牌组张数 0 到 50</td><td class="n">51</td><td class="n">100</td><td class="n">399</td></tr>
-<tr><td>标签</td><td class="n">16</td><td class="n">100</td><td class="n">1,234</td></tr>
-<tr><td>强化、版本、蜡封组合</td><td class="n">180</td><td class="n">100</td><td class="n">482</td></tr>
-<tr><td>牌型</td><td class="n">12</td><td class="n">100</td><td class="n">282</td></tr>
-<tr><td>边界场景</td><td class="n">17</td><td class="n">100</td><td class="n">156</td></tr>
+<tr><td>Consumables, by phase</td><td class="n">261</td><td class="n">100</td><td class="n">221</td></tr>
+<tr><td>Blinds, including 25 Bosses, by hands</td><td class="n">27</td><td class="n">1,000</td><td class="n">1,463</td></tr>
+<tr><td>Vouchers</td><td class="n">31</td><td class="n">100</td><td class="n">295</td></tr>
+<tr><td>Voucher and Boss combinations</td><td class="n">27</td><td class="n">100</td><td class="n">210</td></tr>
+<tr><td>Deck sizes 0 to 50</td><td class="n">51</td><td class="n">100</td><td class="n">399</td></tr>
+<tr><td>Tags</td><td class="n">16</td><td class="n">100</td><td class="n">1,234</td></tr>
+<tr><td>Enhancement, edition and seal combinations</td><td class="n">180</td><td class="n">100</td><td class="n">482</td></tr>
+<tr><td>Poker hands</td><td class="n">12</td><td class="n">100</td><td class="n">282</td></tr>
+<tr><td>Edge cases</td><td class="n">17</td><td class="n">100</td><td class="n">156</td></tr>
 </tbody></table></div>
-<p>100 万步零差异，能以 95% 的把握说差异率低于约百万分之三。M4 时还故意改错 12 处规则，全部被检出。</p>
+<p>One million steps with zero differences show, with 95% confidence, that the difference rate is below about 3 in a million. During M4, 12 rules were also broken on purpose, and all 12 were detected.</p>
 <div class="two">
-<div><h3>概率：换随机数后不变</h3>
-<p>每个事件至少抽 2,000 万次，99.9% 置信区间必须整个落在理论值的 ±2% 以内，概率低于 1% 的放宽到 ±5%。全部通过。</p>
-<p>整局统计用同一策略、两套随机数各打 100 万局以上。首轮有 1 项因样本不足没通过；判定线没改，这一档加到 400 万局，全部换新随机数重跑后通过。</p></div>
-<div><h3>真机：标准答案没有失真</h3>
-<p>在 Windows 游戏的副本里注入一个小 mod，按文件执行动作并写日志。20 局里有 6 局走完八个底注，要求是至少 5 局。</p>
-<p>Steam 里的游戏和存档，文件大小和修改时间都没有变化。</p></div>
+<div><h3>Probability: unchanged with fast random numbers</h3>
+<p>Each event was drawn at least 20 million times. The whole 99.9% confidence interval must lie within ±2% of the theoretical value, or ±5% for probabilities below 1%. All events pass.</p>
+<p>For whole-game statistics, the same policy played at least 1 million games with each source. In the first run 1 item failed because the sample was too small. The limits were not changed; that setting was raised to 4 million games, everything was rerun with new random numbers, and it passed.</p></div>
+<div><h3>Real game: the ground truth is not distorted</h3>
+<p>A small mod was injected into a copy of the Windows game. It executed actions from a file and wrote logs. 6 of the 20 games finished all eight Antes; at least 5 were required.</p>
+<p>File sizes and modification times of the Steam installation and saves did not change.</p></div>
 </div>
 </section>
 
 <section class="band">
-<h2 id="leak">改掉看不到的内容，AI 看到的一字不差</h2>
-<p>随机打 3,000 局，约 20 万个局面，每个局面随机改动牌库顺序、暗牌、未露面的优惠券和随机数两次，观察结果和合法动作都完全相同。为了检验测试本身，又故意改错 16 处：检出 15 处，剩下一处不影响结果。</p>
-<p>背面朝下的牌最容易泄露，接口这样处理：</p>
+<h2 id="leak">Changing what is hidden changes nothing the AI sees</h2>
+<p>In 3,000 random games with about 200,000 states, the deck order, hidden cards, unseen voucher and random numbers were changed twice in every state. Observations and legal actions stayed exactly the same. To test the tests, the code was broken on purpose in 16 places: 15 were detected, and the remaining one does not affect results.</p>
+<p>Face-down cards leak most easily. The interface handles them like this:</p>
 <div class="wrap"><table class="stack">
-<thead><tr><th>泄露途径</th><th>处理</th></tr></thead>
+<thead><tr><th>How it could leak</th><th>Handling</th></tr></thead>
 <tbody>
-<tr><td>剩余牌库里少了哪张</td><td>暗牌和牌库合在一起列为“没见到的牌”</td></tr>
-<tr><td>手牌按点数排好，暗牌夹在哪里</td><td>暗牌排到最后，彼此顺序随机</td></tr>
-<tr><td>没翻开就弃掉</td><td>回合结束前仍不公开</td></tr>
-<tr><td>搜索时复制局面</td><td>重抽隐藏内容，结果与真实内容无关</td></tr>
+<tr><td>Which card is missing from the remaining deck</td><td>Hidden cards and the deck are listed together as unseen cards</td></tr>
+<tr><td>Where a hidden card sits in a hand sorted by rank</td><td>Hidden cards go last, in random order</td></tr>
+<tr><td>Discarding a card without turning it over</td><td>Stays hidden until the round ends</td></tr>
+<tr><td>Copying the state for search</td><td>Hidden content is resampled, independent of the real content</td></tr>
 </tbody></table></div>
-<p>被消耗牌改过的暗牌会公开，因为原版里玩家也看得到。</p>
+<p>Hidden cards changed by a consumable are revealed, because players can see them in the original too.</p>
 </section>
 
 <section class="band soft">
-<h2 id="speed">单线程每秒 5 万步（Python）到 27 万步（Rust）</h2>
-<p class="lead">AMD Ryzen 9 9955HX，16 核，WSL2。完整的随机对局，每步都观察，单位是步/秒。</p>
+<h2 id="speed">From 51,000 (Python) to 274,000 (Rust) steps per second on one thread</h2>
+<p class="lead">AMD Ryzen 9 9955HX, 16 cores, WSL2. Complete random games, observing every step, in steps per second.</p>
 <div class="bars">
-<span>Rust，16 线程</span><i style="width:100%"></i><span>3,196,000</span>
-<span>Python，16 进程</span><i style="width:17.5%"></i><span>559,000</span>
-<span>Rust，单线程</span><i style="width:8.6%"></i><span>274,000</span>
-<span>Python，单线程</span><i style="width:1.6%"></i><span>51,000</span>
+<span>Rust, 16 threads</span><i style="width:100%"></i><span>3,196,000</span>
+<span>Python, 16 processes</span><i style="width:17.5%"></i><span>559,000</span>
+<span>Rust, 1 thread</span><i style="width:8.6%"></i><span>274,000</span>
+<span>Python, 1 thread</span><i style="width:1.6%"></i><span>51,000</span>
 </div>
-<p>Python 的时间主要花在把局面转成字典。训练如果卡在这里，可以改为在 Rust 里直接输出数组。</p>
+<p>Python spends most of its time turning states into dictionaries. If this limits training, Rust can output arrays directly.</p>
 </section>
 
 <section class="band limits">
-<h2 id="limits">局限和有意保留的差异</h2>
+<h2 id="limits">Limitations and intentional differences</h2>
 <ul>
-<li><b>还不知道胜率。</b>没有跑基线，也没有训练。</li>
-<li><b>真机样本小。</b>重掷 Boss 只在真机上出现过 1 次，少见情况主要靠与无界面原版的对照。</li>
-<li><b>真机抽查早于 M6。</b>M6 加了事件记录和暗牌标记，之后重跑了 100 万步对照和蒙特卡洛，没有重跑真机。</li>
-<li><b>中途退出再读档没有验证。</b>牌型表的遍历顺序可能因此改变，影响 The Ox 的平局和 Orbital 标签。</li>
-<li><b>只适用于 1.0.1o-FULL，</b>并按全部内容已解锁处理。</li>
+<li><b>The win rate is still unknown.</b> There is no baseline and no training yet.</li>
+<li><b>The real-game sample is small.</b> The Boss reroll came up only once on the real game. Rare situations rely mainly on the comparison with the headless original.</li>
+<li><b>The real-game check predates M6.</b> M6 added event records and hidden-card marks. The 1-million-step comparison and Monte Carlo were rerun afterwards; the real game was not.</li>
+<li><b>Quitting and reloading a save was not verified.</b> It may change the iteration order of the poker hand table, which affects ties for The Ox and the Orbital Tag.</li>
+<li><b>It covers only 1.0.1o-FULL</b> and assumes everything is unlocked.</li>
 </ul>
-<p>有意与原版不同的有三处：牌组为 0 张时允许跳过塔罗包和幻灵包（原版会卡死）；Cerulean Bell 下手牌和牌库都空时判输（原版会崩溃）；The Pillar 下弃牌堆里的失效标记不重算（不影响结果）。</p>
+<p>Three differences from the original are intentional. Arcana and Spectral packs can be skipped with 0 cards in the deck, where the original gets stuck. Under Cerulean Bell, an empty hand and deck lose the game, where the original crashes. Under The Pillar, debuff marks in the discard pile are not re-evaluated, which has no effect on results.</p>
 </section>
 
 <section class="band soft">
-<h2 id="rerun">重跑</h2>
-<p>前两条不需要游戏文件。回放需要自备原版游戏，26 个进程约 40 分钟；蒙特卡洛 24 个进程约 17 分钟。</p>
+<h2 id="rerun">Rerun</h2>
+<p>The first two commands need no game files. Replays need your own copy of the original game and take about 40 minutes with 26 processes. Monte Carlo takes about 17 minutes with 24 processes.</p>
 <pre>cargo test --release
 pytest tests/leak
 cargo run --release -p balatro-diff -- --replay --steps 1000000 --jobs 26 --seed 6
 cargo run --release -p balatro-diff -- --monte-carlo --jobs 26 --output docs/MONTE_CARLO.md</pre>
-<p>原始结果和细节：<a href="MONTE_CARLO.md">蒙特卡洛</a>、<a href="REAL_GAME.md">真机抽查</a>、<a href="MECHANICS.md">机制清单</a>、<a href="DIVERGENCES.md">保留的差异</a>、<a href="API.md">接口说明</a>、<a href="VERSION.md">版本和命令</a>。</p>
+<p>Raw results and details: <a href="MONTE_CARLO.md">Monte Carlo</a>, <a href="REAL_GAME.md">real-game checks</a>, <a href="MECHANICS.md">mechanics</a>, <a href="DIVERGENCES.md">intentional differences</a>, <a href="API.md">training interface</a>, <a href="VERSION.md">versions and commands</a>.</p>
 </section>
 </body>
 </html>

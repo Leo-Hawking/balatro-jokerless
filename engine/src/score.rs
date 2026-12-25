@@ -1,4 +1,4 @@
-//! 出一手牌：牌型判断、计分、Boss 的影响。步骤编号见 docs/MECHANICS.md 的“计分”一节。
+//! 出一手牌：牌型判断、计分、Boss 的影响。步骤编号见 docs/MECHANICS.md 的 Scoring 一节。
 
 use crate::card::{Card, Edition, Suit};
 use crate::rng::Rng;

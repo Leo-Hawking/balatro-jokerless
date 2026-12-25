@@ -1,27 +1,27 @@
-# 版本记录
+# Versions and commands
 
-## 原版游戏
+## Original game
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 版本（`version.jkr`） | 1.0.1o-FULL |
-| 平台标记 | PROD_PC_Console |
-| `Balatro.exe` 大小 | 56,381,239 字节 |
+| Version (`version.jkr`) | 1.0.1o-FULL |
+| Platform tag | PROD_PC_Console |
+| `Balatro.exe` size | 56,381,239 bytes |
 | `Balatro.exe` SHA-256 | `0d75fe164accf3312734d4b37ac98788dd15f0b8e4f9bb8b7f90c4e59de93f47` |
-| 冻结日期 | 2026-12-24 |
+| Frozen on | 2026-12-24 |
 
-真机抽查必须用同一个版本。核对：`cd vendor && sha256sum -c Balatro.exe.sha256`
+Real-game spot checks must use the same version. To check: `cd vendor && sha256sum -c Balatro.exe.sha256`
 
-## 工具链
+## Toolchain
 
-| 工具 | 版本 |
+| Tool | Version |
 |---|---|
-| LuaJIT（Linux） | 2.1.1761786044（Ubuntu 包 2.1.0+openresty20251030-1） |
-| LuaJIT（游戏自带 `lua51.dll`） | 2.0.5。和上面那份的 `pairs` 顺序不同，见 MECHANICS 第 19 条 |
+| LuaJIT (Linux) | 2.1.1761786044 (Ubuntu package 2.1.0+openresty20251030-1) |
+| LuaJIT (`lua51.dll` shipped with the game) | 2.0.5. Its `pairs` order differs from the one above, see MECHANICS item 19 |
 | Rust | 1.100.1 |
 | Python | 3.14 |
 
-LuaJIT 可以用 `sudo apt install luajit` 装，也可以不用 root，解包到仓库里：
+Install LuaJIT with `sudo apt install luajit`, or unpack it into the repository without root:
 
 ```bash
 mkdir -p .tools/deb && cd .tools/deb
@@ -29,9 +29,9 @@ apt-get download luajit libluajit-5.1-2
 for d in *.deb; do dpkg-deb -x "$d" ../luajit; done
 ```
 
-`oracle/luajit` 会自动选用找得到的那一份。
+`oracle/luajit` picks whichever copy it can find.
 
-## 构建和测试
+## Build and test
 
 ```bash
 cargo test
@@ -40,46 +40,46 @@ maturin develop --release -m py/Cargo.toml
 pytest
 ```
 
-原版驱动的测试约 2 分钟。拆成几组同时跑只要半分钟，例如 `pytest tests/test_oracle.py -k settled`。
+The original-game driver tests take about 2 minutes. Split into groups that run at the same time they take only half a minute, for example `pytest tests/test_oracle.py -k settled`.
 
-计分对照可以单独跑，`--full` 走完整的出牌流程，`--seed` 换一批局面：
+The scoring comparison can run on its own. `--full` goes through the complete play flow and `--seed` picks a different batch of situations:
 
 ```bash
 cargo run --release -p balatro-diff -- --hands 1000000
 cargo run --release -p balatro-diff -- --full --hands 1500
 ```
 
-整局回放对照。100 万步用 26 个进程约 30 分钟，步数达到 100 万时覆盖表也必须达标，否则返回非零：
+Full-game replay comparison. 1 million steps take about 30 to 40 minutes with 26 processes. At 1 million steps the coverage table must be met as well, otherwise the exit code is non-zero:
 
 ```bash
 cargo run --release -p balatro-diff -- --replay --steps 1000000 --jobs 26
-cargo run --release -p balatro-diff -- --replay --seed 1 --game 25    # 单独重跑一局，打印每一步
+cargo run --release -p balatro-diff -- --replay --seed 1 --game 25    # rerun one game and print every step
 ```
 
-`--speed` 是原版动画的倍速，默认 4096，只影响等待时间；`--speed 4` 是游戏自带的最高速度，用来抽查倍速没有改变结果。
+`--speed` is the speed of the original animations. The default 4096 only shortens waiting; `--speed 4` is the game's own maximum and is used to spot-check that the speed does not change results.
 
-蒙特卡洛，结果写进 [MONTE_CARLO.md](MONTE_CARLO.md)：
+Monte Carlo, with results written to [MONTE_CARLO.md](MONTE_CARLO.md):
 
 ```bash
 cargo run --release -p balatro-diff -- --monte-carlo --jobs 26 --output docs/MONTE_CARLO.md
 ```
 
-信息泄露测试和训练接口（包含在上面的 `cargo test` 和 `pytest` 里），说明和吞吐量见 [API.md](API.md)：
+Information-leak and training-interface tests (already part of the `cargo test` and `pytest` runs above). See [API.md](API.md) for details and throughput:
 
 ```bash
 cargo test --release -p balatro-engine --test leak
 pytest tests/leak
 ```
 
-真机抽查的步骤见 [oracle/README.md](../oracle/README.md)。
+For the real-game spot checks see [oracle/README.md](../oracle/README.md).
 
-如果 `cargo` 没有输出、一直卡住，多半是 `sccache` 的服务没起来，在命令前加 `RUSTC_WRAPPER=` 即可绕过。
+If `cargo` prints nothing and hangs, the `sccache` server has most likely failed to start. Put `RUSTC_WRAPPER=` in front of the command to bypass it.
 
-依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。
+Tests that need the game DLL run through PowerShell from WSL2 and read the game directory on the D: drive by default. Set `BALATRO_DIR` if yours is elsewhere. They are skipped when it is not found.
 
-## 重新导出数值表
+## Re-exporting the value tables
 
 ```bash
 oracle/luajit oracle/export_tables.lua vendor/balatro_src tables
-oracle/win/run.sh oracle/win/hand_order.lua <任意空文件> tables/hand_pairs_order.json
+oracle/win/run.sh oracle/win/hand_order.lua <any empty file> tables/hand_pairs_order.json
 ```

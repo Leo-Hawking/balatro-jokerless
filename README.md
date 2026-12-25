@@ -1,25 +1,26 @@
-# 小丑牌「无小丑」挑战模拟器
+# Balatro Jokerless simulator
 
-用 Rust 写的《小丑牌》（Balatro）无小丑挑战模拟器，带 Python 训练接口。规则与原版 1.0.1o-FULL 逐步对照过。最终目标是训练一个能打过第八底注的模型。
+A simulator for Balatro's Jokerless challenge, written in Rust with a Python training interface. Its rules have been compared step by step with the original game, version 1.0.1o-FULL. The end goal is to train a model that can beat Ante 8.
 
-**现状**：第一阶段（模拟器与验证，M0 到 M6）已完成，标签 `v1.0`。还没有开始训练，也没有基线胜率。
+**Status**: phase 1 (simulator and verification, M0 to M6) is complete and tagged `v1.0`. Training has not started, and there is no baseline win rate yet.
 
-**下一步**：用“搜索出牌加规则商店”跑出基线胜率，再开始训练（PLAN 第 5 节）。
+**Next step**: get a baseline win rate with "search for plays, rules for the shop", then start training (PLAN section 5).
 
-## 先看哪份文档
+## Which document to read
 
-| 要做什么 | 看这里 |
+| To do this | Read |
 |---|---|
-| 了解做了什么、验证到什么程度 | [docs/report.html](docs/report.html)，用浏览器打开 |
-| 用 Python 接口写搜索或训练 | [docs/API.md](docs/API.md) |
-| 改规则代码 | [docs/PLAN.md](docs/PLAN.md) 第 2 节的规则，[docs/MECHANICS.md](docs/MECHANICS.md) 的源码位置和结论 |
-| 构建、测试、重跑对照 | [docs/VERSION.md](docs/VERSION.md) |
-| 操作原版驱动、真机抽查 | [oracle/README.md](oracle/README.md) |
-| 验证原始结果 | [docs/MONTE_CARLO.md](docs/MONTE_CARLO.md)、[docs/REAL_GAME.md](docs/REAL_GAME.md)、[docs/DIVERGENCES.md](docs/DIVERGENCES.md) |
+| See what was built and how far it was verified | [docs/report.html](docs/report.html), in a browser |
+| Write search or training code in Python | [docs/API.md](docs/API.md) |
+| Create a branch or worktree, merge, push | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
+| Change the rules code | The rules in section 2 of [docs/PLAN.md](docs/PLAN.md); source locations and conclusions in [docs/MECHANICS.md](docs/MECHANICS.md) |
+| Build, test, rerun comparisons | [docs/VERSION.md](docs/VERSION.md) |
+| Use the original-game driver or run real-game checks | [oracle/README.md](oracle/README.md) |
+| See raw verification results | [docs/MONTE_CARLO.md](docs/MONTE_CARLO.md), [docs/REAL_GAME.md](docs/REAL_GAME.md), [docs/DIVERGENCES.md](docs/DIVERGENCES.md) |
 
-## 快速开始
+## Quick start
 
-需要 Rust 1.100、Python 3.14。不需要游戏文件：
+Needs Rust 1.100 and Python 3.14, but no game files:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -29,26 +30,27 @@ cargo test --release
 pytest tests/leak
 ```
 
-与原版对照的测试还需要 `vendor/` 里的游戏文件，要用自己买的游戏按 PLAN 3.2 节准备。没有时相关测试会跳过。
+Tests that compare with the original also need the game files in `vendor/`. Prepare them from your own copy of the game as described in PLAN section 3.2. Without them those tests are skipped.
 
-## 目录
+## Layout
 
-| 目录 | 内容 |
+| Directory | Contents |
 |---|---|
-| `engine/` | 模拟器。`game.rs` 流程，`score.rs` 计分，`rng.rs` 两套随机数，`env.rs` 训练接口，`observe.rs` 看得到的内容 |
-| `py/` | Python 绑定，类型说明在 `balatro_rl.pyi` |
-| `oracle/` | 无界面运行原版代码，给出标准答案；`real/` 是真机抽查 |
-| `diff/` | 对照工具：计分、整局回放、蒙特卡洛、真机日志核对 |
-| `tables/` | 从原版导出的数值，由 `oracle/export_tables.lua` 生成，不手改 |
-| `tests/` | Python 测试 |
-| `vendor/`、`data/` | 原版游戏文件、真机日志。只在本机，不入库 |
+| `engine/` | The simulator. `game.rs` game flow, `score.rs` scoring, `rng.rs` both random number sources, `env.rs` training interface, `observe.rs` visible state |
+| `py/` | Python bindings, with type stubs in `balatro_rl.pyi` |
+| `oracle/` | Runs the original code headless as the ground truth; `real/` holds the real-game checks |
+| `diff/` | Comparison tools: scoring, full replays, Monte Carlo, real-game logs |
+| `tables/` | Values exported from the original by `oracle/export_tables.lua`; do not edit by hand |
+| `tests/` | Python tests |
+| `vendor/`, `data/` | Original game files, real-game logs. Local only, not committed |
 
-## 给接手的 agent
+## For the next agent
 
-- **改了 `engine/src/` 里的规则**，至少跑 `cargo test --release` 和 `pytest`；发布新版本前重跑 100 万步回放（26 个进程约 40 分钟）和蒙特卡洛（24 个进程约 17 分钟）。
-- **训练和搜索只从 `observe()` 取信息。** `clone()` 会连牌库顺序和随机数一起复制，搜索前先调用 `resample_hidden()`。
-- **不要用原版种子训练。** 整数种子走快速随机数，字符串种子只用来复现原版对局。
-- **`cargo` 没有输出、一直卡住**时，在命令前加 `RUSTC_WRAPPER=`，绕过 `sccache`。
-- **回放和其他重活不要同时跑**，否则 `test_replay.py` 会慢很多。
-- **`oracle/real/` 会在 Windows 桌面上启动游戏副本**，运行前先征得用户同意。
-- `vendor/` 不入库、不上传、不贴进文档。
+- **Follow [docs/WORKFLOW.md](docs/WORKFLOW.md)**: one branch and one worktree per task, and no direct commits to `main`.
+- **After changing rules in `engine/src/`**, run at least `cargo test --release` and `pytest`. Before tagging a new version, rerun the 1-million-step replay (about 40 minutes with 26 processes) and Monte Carlo (about 17 minutes with 24 processes).
+- **Training and search may take information only from `observe()`.** `clone()` also copies the deck order and random numbers, so call `resample_hidden()` before searching.
+- **Do not train with original seeds.** Integer seeds use fast random numbers; string seeds are only for reproducing original games.
+- **If `cargo` prints nothing and hangs**, put `RUSTC_WRAPPER=` in front of the command to bypass `sccache`.
+- **`oracle/real/` launches copies of the game on the Windows desktop.** Ask the user before running it.
+- `vendor/` must never be committed, uploaded or pasted into documents.
+- Documents are in English. Code comments and tool output are still in Chinese.

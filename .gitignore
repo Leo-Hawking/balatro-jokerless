@@ -1,0 +1,8 @@
+vendor/
+data/
+target/
+.venv/
+.tools/
+__pycache__/
+.pytest_cache/
+*.so

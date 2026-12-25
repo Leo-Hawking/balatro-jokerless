@@ -1,0 +1,5 @@
+#!/bin/sh
+# 优先用系统的 luajit；没有时用解包在 .tools/ 里的那份（获取方法见 docs/VERSION.md）。
+if command -v luajit >/dev/null 2>&1; then exec luajit "$@"; fi
+root=$(cd "$(dirname "$0")/.." && pwd)/.tools/luajit/usr
+LD_LIBRARY_PATH="$root/lib/x86_64-linux-gnu" exec "$root/bin/luajit" "$@"

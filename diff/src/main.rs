@@ -6,12 +6,20 @@
 //!
 //!     cargo run --release -p balatro-diff -- --replay [--steps N] [--jobs N] [--seed N] [--speed N] [--game N]
 //!
+//! 蒙特卡洛见 monte_carlo.rs：
+//!
+//!     cargo run --release -p balatro-diff -- --monte-carlo [--samples N] [--games N] [--jobs N] [--output 文件]
+//!
+//! 真机抽查见 probe.rs 和 oracle/real/：先 --probe-plan <目录>，真机跑完再 --probe-check <目录>。
+//!
 //! 默认直接调用原版计分函数；--full 走完整的出牌流程，慢得多，用来确认前者没有失真。
 
 mod case;
 mod coverage;
+mod monte_carlo;
 mod oracle;
 mod player;
+mod probe;
 mod replay;
 mod snapshot;
 
@@ -101,6 +109,18 @@ fn main() {
         let game = args.iter().any(|a| a == "--game").then(|| option("--game", 0));
         let o = replay::Options { steps: option("--steps", 1_000_000), jobs, seed, game, speed: option("--speed", 4096) };
         std::process::exit(!replay::run(root, o) as i32);
+    }
+    let path = |name: &str| args.iter().position(|a| a == name).map(|i| Path::new(&args[i + 1]));
+    if let Some(dir) = path("--probe-plan") {
+        return probe::plan(dir, option("--jobs", 4) as usize);
+    }
+    if let Some(dir) = path("--probe-check") {
+        std::process::exit(!probe::check(dir, option("--jobs", 4) as usize) as i32);
+    }
+    if args.iter().any(|a| a == "--monte-carlo") {
+        let output = path("--output");
+        let ok = monte_carlo::run(option("--samples", 20_000_000), option("--games", 1_000_000), jobs, output);
+        std::process::exit(!ok as i32);
     }
     let make = move |i: u64| {
         let blind = Blind::ALL[(if full { i } else { i / BLIND_RUN }) as usize % Blind::ALL.len()];

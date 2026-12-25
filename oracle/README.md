@@ -40,3 +40,15 @@ with Oracle() as o:
 - 内容全部解锁，教程已完成，动画 4 倍速。
 - 牌型表按游戏自带 LuaJIT 的顺序遍历（MECHANICS 第 19 条）。
 - 牌组 0 张时允许跳过卡包（[docs/DIVERGENCES.md](../docs/DIVERGENCES.md)）。
+
+## 真机抽查（`real/`）
+
+确认驱动把画面和时间换掉以后没有改变结果（PLAN 8.3 节）。需要 WSL2、Windows 上的游戏，和 [lovely 0.10.0](https://github.com/ethangreen-dev/lovely-injector/releases/tag/v0.10.0) 的 `winmm.dll`（压缩包 SHA-256 `7f481f984ab8ee633c90ce18220c88a2da8f93ca86b6c3e3ff70a725c05807ab`）。
+
+```bash
+cargo run --release -p balatro-diff -- --probe-plan <目录> --jobs 4    # 生成 20 局的动作
+oracle/real/run.sh <winmm.dll> <目录> 4                                # 真机运行，桌面上会出现 4 个窗口
+cargo run --release -p balatro-diff -- --probe-check <目录> --jobs 4   # 逐步核对日志
+```
+
+`run.sh` 只使用 Windows 临时目录里的游戏副本，用完删除；Steam 里的游戏不改动，存档写在副本自己的目录里。副本不带 Steam 的 DLL，由 `probe.lua` 换成空模块，所以不会影响成就和云存档。牌型的遍历顺序用游戏自己的，不做替换。

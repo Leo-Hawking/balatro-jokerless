@@ -1,0 +1,21 @@
+[manifest]
+version = "1.0.0"
+priority = 0
+
+[[patches]]
+[patches.module]
+source = "json.lua"
+before = "main.lua"
+name = "json"
+
+[[patches]]
+[patches.module]
+source = "game_api.lua"
+before = "main.lua"
+name = "game_api"
+
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+sources = ["probe.lua"]

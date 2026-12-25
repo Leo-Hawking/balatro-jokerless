@@ -58,6 +58,14 @@ cargo run --release -p balatro-diff -- --replay --seed 1 --game 25    # 单独�
 
 `--speed` 是原版动画的倍速，默认 4096，只影响等待时间；`--speed 4` 是游戏自带的最高速度，用来抽查倍速没有改变结果。
 
+蒙特卡洛，结果写进 [MONTE_CARLO.md](MONTE_CARLO.md)：
+
+```bash
+cargo run --release -p balatro-diff -- --monte-carlo --jobs 26 --output docs/MONTE_CARLO.md
+```
+
+真机抽查的步骤见 [oracle/README.md](../oracle/README.md)。
+
 如果 `cargo` 没有输出、一直卡住，多半是 `sccache` 的服务没起来，在命令前加 `RUSTC_WRAPPER=` 即可绕过。
 
 依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。

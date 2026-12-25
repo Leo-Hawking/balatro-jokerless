@@ -49,6 +49,15 @@ cargo run --release -p balatro-diff -- --hands 1000000
 cargo run --release -p balatro-diff -- --full --hands 1500
 ```
 
+整局回放对照。100 万步用 26 个进程约 30 分钟，步数达到 100 万时覆盖表也必须达标，否则返回非零：
+
+```bash
+cargo run --release -p balatro-diff -- --replay --steps 1000000 --jobs 26
+cargo run --release -p balatro-diff -- --replay --seed 1 --game 25    # 单独重跑一局，打印每一步
+```
+
+`--speed` 是原版动画的倍速，默认 4096，只影响等待时间；`--speed 4` 是游戏自带的最高速度，用来抽查倍速没有改变结果。
+
 如果 `cargo` 没有输出、一直卡住，多半是 `sccache` 的服务没起来，在命令前加 `RUSTC_WRAPPER=` 即可绕过。
 
 依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。

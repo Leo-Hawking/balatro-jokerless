@@ -1,6 +1,6 @@
 //! 游戏牌，以及 Boss 让哪些牌失效。
 
-use crate::rules::{BLIND_FACE, BLIND_SUIT, Blind, Enhancement, Seal};
+use crate::rules::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -39,6 +39,12 @@ pub struct Card {
     /// 本底注打出过，The Pillar 会用到
     pub played_this_ante: bool,
     pub debuffed: bool,
+    /// 刚创建时的花色，只影响手牌排序
+    pub origin: Suit,
+    /// 在手里背面朝下
+    pub face_down: bool,
+    /// Cerulean Bell 强制选中
+    pub forced: bool,
 }
 
 impl Card {
@@ -52,6 +58,9 @@ impl Card {
             seal: None,
             played_this_ante: false,
             debuffed: false,
+            origin: suit,
+            face_down: false,
+            forced: false,
         }
     }
     pub fn is(&self, e: Enhancement) -> bool {
@@ -60,6 +69,20 @@ impl Card {
     /// 没有点数和花色
     pub fn is_stone(&self) -> bool {
         self.is(Enhancement::Stone)
+    }
+    /// 加强化。会清掉“本底注打出过”（card.lua:277 重建了整张能力表）
+    pub fn enhance(&mut self, e: Enhancement) {
+        self.enhancement = Some(e);
+        self.played_this_ante = false;
+    }
+    pub fn is_face(&self) -> bool {
+        !self.is_stone() && (11..=13).contains(&self.rank)
+    }
+    /// 手牌排序的值，从大到小（card.lua:950）。相等时旧牌在前
+    fn sort_value(&self) -> f64 {
+        let m = if self.is_stone() { -1000.0 } else { 1.0 };
+        let (r, s, o) = (self.rank as usize, self.suit as usize, self.origin as usize);
+        RANK_CHIPS[r] + SORT_SUIT[s] * m + SORT_ORIGIN[o] * 0.0001 * m + SORT_FACE[r]
     }
     /// 判断同花时算不算这个花色。失效的万能牌只算原花色
     pub fn flushes_as(&self, suit: Suit) -> bool {
@@ -70,10 +93,15 @@ impl Card {
         let i = blind as usize;
         let suit = BLIND_SUIT[i]
             .is_some_and(|s| !self.is_stone() && (self.is(Enhancement::Wild) || self.suit == s));
-        let face = BLIND_FACE[i] && !self.is_stone() && (11..=13).contains(&self.rank);
+        let face = BLIND_FACE[i] && self.is_face();
         self.debuffed = suit
             || face
             || (blind == Blind::ThePillar && self.played_this_ante)
             || blind == Blind::VerdantLeaf;
     }
+}
+
+/// 抽牌后手牌的排列顺序
+pub fn sort_hand(cards: &mut [Card]) {
+    cards.sort_by(|a, b| b.sort_value().total_cmp(&a.sort_value()).then(a.id.cmp(&b.id)));
 }

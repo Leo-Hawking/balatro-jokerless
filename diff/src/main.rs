@@ -2,15 +2,23 @@
 //!
 //!     cargo run --release -p balatro-diff -- [--full] [--hands N] [--jobs N] [--seed N]
 //!
+//! 整局回放对照见 replay.rs：
+//!
+//!     cargo run --release -p balatro-diff -- --replay [--steps N] [--jobs N] [--seed N] [--speed N] [--game N]
+//!
 //! 默认直接调用原版计分函数；--full 走完整的出牌流程，慢得多，用来确认前者没有失真。
 
 mod case;
+mod coverage;
 mod oracle;
+mod player;
+mod replay;
+mod snapshot;
 
-use balatro_engine::card::Card;
 use balatro_engine::rules::{Blind, HandKind};
 use balatro_engine::score::poker_hand;
 use case::{Case, Outcome, random_case};
+use coverage::combination;
 use oracle::Oracle;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -53,7 +61,7 @@ impl Report {
         let scoring = poker_hand(&case.played).1;
         for (i, c) in case.played.iter().enumerate() {
             if scoring >> i & 1 == 1 && !c.debuffed {
-                self.count(format!("组合 {}", combination(c)));
+                self.count(combination(c));
             }
         }
     }
@@ -79,10 +87,6 @@ impl Report {
         println!("{} 手，{} 手不一致", self.hands, self.different);
     }
 }
-fn combination(c: &Card) -> String {
-    format!("{:?} {:?} {:?}", c.enhancement, c.edition, c.seal)
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str, default: u64| {
@@ -93,6 +97,11 @@ fn main() {
     let jobs = option("--jobs", std::thread::available_parallelism().map_or(4, |n| n.get() as u64 / 2).max(1));
     let seed = option("--seed", 1);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    if args.iter().any(|a| a == "--replay") {
+        let game = args.iter().any(|a| a == "--game").then(|| option("--game", 0));
+        let o = replay::Options { steps: option("--steps", 1_000_000), jobs, seed, game, speed: option("--speed", 4096) };
+        std::process::exit(!replay::run(root, o) as i32);
+    }
     let make = move |i: u64| {
         let blind = Blind::ALL[(if full { i } else { i / BLIND_RUN }) as usize % Blind::ALL.len()];
         random_case((seed << 40) + i, blind)

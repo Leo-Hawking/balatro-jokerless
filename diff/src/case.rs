@@ -35,19 +35,19 @@ pub struct Outcome {
     pub streams: [Option<f64>; 4],
 }
 
-struct Gen(Fast);
+pub struct Gen(pub Fast);
 impl Gen {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0.pick("", n) - 1
     }
-    fn chance(&mut self, p: f64) -> bool {
+    pub fn chance(&mut self, p: f64) -> bool {
         self.0.roll("") < p
     }
-    fn one<T: Copy>(&mut self, all: &[T]) -> T {
+    pub fn one<T: Copy>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())]
     }
     /// 在给定的点数和花色里随机一张；一半的牌是素的
-    fn card(&mut self, id: u32, ranks: &[u8], suits: &[Suit]) -> Card {
+    pub fn card(&mut self, id: u32, ranks: &[u8], suits: &[Suit]) -> Card {
         let mut c = Card::new(id, self.one(suits), self.one(ranks));
         if self.chance(0.6) {
             c.enhancement = self.chance(0.8).then(|| self.one(&Enhancement::ALL));

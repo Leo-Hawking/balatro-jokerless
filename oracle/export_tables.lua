@@ -94,8 +94,11 @@ for _, card in pairs(G.P_CARDS) do
   local c = { config = {}, set_sprites = function() end }
   Card.set_base(c, card, true)
   card.rank, card.chips = c.base.id, c.base.nominal
+  -- 手牌排序用的值（card.lua:950）
+  card.sort_face, card.sort_suit, card.sort_origin = c.base.face_nominal, c.base.suit_nominal, c.base.suit_nominal_original
 end
-save('cards', rows(G.P_CARDS, { 'suit', 'value', 'rank', 'chips' }))
+save('cards', rows(G.P_CARDS, { 'suit', 'value', 'rank', 'chips', 'sort_face', 'sort_suit', 'sort_origin' }))
+save('handlist', G.handlist)
 save('hands', rows(G.GAME.hands, { 'order', 'visible', 'level', 's_chips', 's_mult', 'l_chips', 'l_mult' }))
 
 ---------------------------------------------------------------- 无小丑挑战

@@ -3,6 +3,9 @@
     "chips": 2,
     "key": "C_2",
     "rank": 2,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "2"
   },
@@ -10,6 +13,9 @@
     "chips": 3,
     "key": "C_3",
     "rank": 3,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "3"
   },
@@ -17,6 +23,9 @@
     "chips": 4,
     "key": "C_4",
     "rank": 4,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "4"
   },
@@ -24,6 +33,9 @@
     "chips": 5,
     "key": "C_5",
     "rank": 5,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "5"
   },
@@ -31,6 +43,9 @@
     "chips": 6,
     "key": "C_6",
     "rank": 6,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "6"
   },
@@ -38,6 +53,9 @@
     "chips": 7,
     "key": "C_7",
     "rank": 7,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "7"
   },
@@ -45,6 +63,9 @@
     "chips": 8,
     "key": "C_8",
     "rank": 8,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "8"
   },
@@ -52,6 +73,9 @@
     "chips": 9,
     "key": "C_9",
     "rank": 9,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "9"
   },
@@ -59,6 +83,9 @@
     "chips": 11,
     "key": "C_A",
     "rank": 14,
+    "sort_face": 0.4,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "Ace"
   },
@@ -66,6 +93,9 @@
     "chips": 10,
     "key": "C_J",
     "rank": 11,
+    "sort_face": 0.1,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "Jack"
   },
@@ -73,6 +103,9 @@
     "chips": 10,
     "key": "C_K",
     "rank": 13,
+    "sort_face": 0.3,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "King"
   },
@@ -80,6 +113,9 @@
     "chips": 10,
     "key": "C_Q",
     "rank": 12,
+    "sort_face": 0.2,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "Queen"
   },
@@ -87,6 +123,9 @@
     "chips": 10,
     "key": "C_T",
     "rank": 10,
+    "sort_face": 0,
+    "sort_origin": 0.002,
+    "sort_suit": 0.02,
     "suit": "Clubs",
     "value": "10"
   },
@@ -94,6 +133,9 @@
     "chips": 2,
     "key": "D_2",
     "rank": 2,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "2"
   },
@@ -101,6 +143,9 @@
     "chips": 3,
     "key": "D_3",
     "rank": 3,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "3"
   },
@@ -108,6 +153,9 @@
     "chips": 4,
     "key": "D_4",
     "rank": 4,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "4"
   },
@@ -115,6 +163,9 @@
     "chips": 5,
     "key": "D_5",
     "rank": 5,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "5"
   },
@@ -122,6 +173,9 @@
     "chips": 6,
     "key": "D_6",
     "rank": 6,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "6"
   },
@@ -129,6 +183,9 @@
     "chips": 7,
     "key": "D_7",
     "rank": 7,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "7"
   },
@@ -136,6 +193,9 @@
     "chips": 8,
     "key": "D_8",
     "rank": 8,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "8"
   },
@@ -143,6 +203,9 @@
     "chips": 9,
     "key": "D_9",
     "rank": 9,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "9"
   },
@@ -150,6 +213,9 @@
     "chips": 11,
     "key": "D_A",
     "rank": 14,
+    "sort_face": 0.4,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "Ace"
   },
@@ -157,6 +223,9 @@
     "chips": 10,
     "key": "D_J",
     "rank": 11,
+    "sort_face": 0.1,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "Jack"
   },
@@ -164,6 +233,9 @@
     "chips": 10,
     "key": "D_K",
     "rank": 13,
+    "sort_face": 0.3,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "King"
   },
@@ -171,6 +243,9 @@
     "chips": 10,
     "key": "D_Q",
     "rank": 12,
+    "sort_face": 0.2,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "Queen"
   },
@@ -178,6 +253,9 @@
     "chips": 10,
     "key": "D_T",
     "rank": 10,
+    "sort_face": 0,
+    "sort_origin": 0.001,
+    "sort_suit": 0.01,
     "suit": "Diamonds",
     "value": "10"
   },
@@ -185,6 +263,9 @@
     "chips": 2,
     "key": "H_2",
     "rank": 2,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "2"
   },
@@ -192,6 +273,9 @@
     "chips": 3,
     "key": "H_3",
     "rank": 3,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "3"
   },
@@ -199,6 +283,9 @@
     "chips": 4,
     "key": "H_4",
     "rank": 4,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "4"
   },
@@ -206,6 +293,9 @@
     "chips": 5,
     "key": "H_5",
     "rank": 5,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "5"
   },
@@ -213,6 +303,9 @@
     "chips": 6,
     "key": "H_6",
     "rank": 6,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "6"
   },
@@ -220,6 +313,9 @@
     "chips": 7,
     "key": "H_7",
     "rank": 7,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "7"
   },
@@ -227,6 +323,9 @@
     "chips": 8,
     "key": "H_8",
     "rank": 8,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "8"
   },
@@ -234,6 +333,9 @@
     "chips": 9,
     "key": "H_9",
     "rank": 9,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "9"
   },
@@ -241,6 +343,9 @@
     "chips": 11,
     "key": "H_A",
     "rank": 14,
+    "sort_face": 0.4,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "Ace"
   },
@@ -248,6 +353,9 @@
     "chips": 10,
     "key": "H_J",
     "rank": 11,
+    "sort_face": 0.1,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "Jack"
   },
@@ -255,6 +363,9 @@
     "chips": 10,
     "key": "H_K",
     "rank": 13,
+    "sort_face": 0.3,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "King"
   },
@@ -262,6 +373,9 @@
     "chips": 10,
     "key": "H_Q",
     "rank": 12,
+    "sort_face": 0.2,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "Queen"
   },
@@ -269,6 +383,9 @@
     "chips": 10,
     "key": "H_T",
     "rank": 10,
+    "sort_face": 0,
+    "sort_origin": 0.003,
+    "sort_suit": 0.03,
     "suit": "Hearts",
     "value": "10"
   },
@@ -276,6 +393,9 @@
     "chips": 2,
     "key": "S_2",
     "rank": 2,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "2"
   },
@@ -283,6 +403,9 @@
     "chips": 3,
     "key": "S_3",
     "rank": 3,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "3"
   },
@@ -290,6 +413,9 @@
     "chips": 4,
     "key": "S_4",
     "rank": 4,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "4"
   },
@@ -297,6 +423,9 @@
     "chips": 5,
     "key": "S_5",
     "rank": 5,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "5"
   },
@@ -304,6 +433,9 @@
     "chips": 6,
     "key": "S_6",
     "rank": 6,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "6"
   },
@@ -311,6 +443,9 @@
     "chips": 7,
     "key": "S_7",
     "rank": 7,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "7"
   },
@@ -318,6 +453,9 @@
     "chips": 8,
     "key": "S_8",
     "rank": 8,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "8"
   },
@@ -325,6 +463,9 @@
     "chips": 9,
     "key": "S_9",
     "rank": 9,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "9"
   },
@@ -332,6 +473,9 @@
     "chips": 11,
     "key": "S_A",
     "rank": 14,
+    "sort_face": 0.4,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "Ace"
   },
@@ -339,6 +483,9 @@
     "chips": 10,
     "key": "S_J",
     "rank": 11,
+    "sort_face": 0.1,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "Jack"
   },
@@ -346,6 +493,9 @@
     "chips": 10,
     "key": "S_K",
     "rank": 13,
+    "sort_face": 0.3,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "King"
   },
@@ -353,6 +503,9 @@
     "chips": 10,
     "key": "S_Q",
     "rank": 12,
+    "sort_face": 0.2,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "Queen"
   },
@@ -360,6 +513,9 @@
     "chips": 10,
     "key": "S_T",
     "rank": 10,
+    "sort_face": 0,
+    "sort_origin": 0.004,
+    "sort_suit": 0.04,
     "suit": "Spades",
     "value": "10"
   }

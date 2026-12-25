@@ -3,15 +3,33 @@ use std::{collections::HashMap, f64::consts::PI};
 /// 规则代码只通过这个接口取随机数，每类事件用自己的 key，名称与原版相同
 pub trait Rng {
     /// [0,1)
-    fn roll(&mut self, key: &str) -> f64;
+    fn roll(&mut self, key: impl Into<Key>) -> f64;
     /// 1..=n
-    fn pick(&mut self, key: &str, n: usize) -> usize;
-    fn shuffle<T>(&mut self, v: &mut [T], key: &str);
+    fn pick(&mut self, key: impl Into<Key>, n: usize) -> usize;
+    fn shuffle<T>(&mut self, v: &mut [T], key: impl Into<Key>);
 }
 impl Rng for Streams {
-    fn roll(&mut self, key: &str) -> f64 { self.roll(key) }
-    fn pick(&mut self, key: &str, n: usize) -> usize { self.pick(key, n) }
-    fn shuffle<T>(&mut self, v: &mut [T], key: &str) { self.shuffle(v, key) }
+    fn roll(&mut self, key: impl Into<Key>) -> f64 { self.roll(&key.into().to_string()) }
+    fn pick(&mut self, key: impl Into<Key>, n: usize) -> usize { self.pick(&key.into().to_string(), n) }
+    fn shuffle<T>(&mut self, v: &mut [T], key: impl Into<Key>) { self.shuffle(v, &key.into().to_string()) }
+}
+
+/// 随机流的名字：`<name><底注>_resample<次数>`，后两段可以没有。快速随机数用不到，所以不提前拼字符串
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key { pub name: &'static str, pub ante: Option<i32>, pub resample: u32 }
+impl Key {
+    pub fn at(name: &'static str, ante: i32) -> Self { Key { name, ante: Some(ante), resample: 0 } }
+}
+impl From<&'static str> for Key {
+    fn from(name: &'static str) -> Self { Key { name, ante: None, resample: 0 } }
+}
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.name)?;
+        if let Some(ante) = self.ante { write!(f, "{ante}")?; }
+        if self.resample > 0 { write!(f, "_resample{}", self.resample)?; }
+        Ok(())
+    }
 }
 
 /// 训练用的快速随机数（SplitMix64），不分流，和原版只求分布相同
@@ -26,9 +44,10 @@ impl Fast {
     }
 }
 impl Rng for Fast {
-    fn roll(&mut self, _: &str) -> f64 { (self.next() >> 11) as f64 / (1u64 << 53) as f64 }
-    fn pick(&mut self, key: &str, n: usize) -> usize { (self.roll(key) * n as f64) as usize + 1 }
-    fn shuffle<T>(&mut self, v: &mut [T], key: &str) {
+    fn roll(&mut self, _: impl Into<Key>) -> f64 { (self.next() >> 11) as f64 / (1u64 << 53) as f64 }
+    fn pick(&mut self, key: impl Into<Key>, n: usize) -> usize { (self.roll(key) * n as f64) as usize + 1 }
+    fn shuffle<T>(&mut self, v: &mut [T], key: impl Into<Key>) {
+        let key = key.into();
         for i in (1..v.len()).rev() { let j = self.pick(key, i + 1) - 1; v.swap(i, j); }
     }
 }
@@ -83,6 +102,11 @@ impl Streams {
     pub fn new(seed: &str) -> Self {
         Self { seed: seed.into(), hashed: pseudohash(seed), state: HashMap::new() }
     }
+    /// 用过的全部随机流和当前值
+    pub fn states(&self) -> impl Iterator<Item = (&str, f64)> { self.state.iter().map(|(k, v)| (k.as_str(), *v)) }
+    pub fn seed_text(&self) -> &str { &self.seed }
+    /// 对照工具用：直接设定一条流的当前值
+    pub fn set(&mut self, key: &str, value: f64) { self.state.insert(key.into(), value); }
     /// 一条流的当前值；还没用过时是 None
     pub fn state(&self, key: &str) -> Option<f64> { self.state.get(key).copied() }
     /// 对应原版 pseudoseed(key)，每调用一次，这条流前进一步

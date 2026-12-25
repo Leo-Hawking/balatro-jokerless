@@ -84,8 +84,9 @@ local function busy()
   return nil
 end
 local function outcome()
-  if G.GAME.won then return 'won' end
+  -- 先看判输：输掉底注 8 的 Boss 时，原版也会把 won 设为真（state_events.lua:111）
   if G.STATE == S.GAME_OVER then return 'lost' end
+  if G.GAME.won then return 'won' end
 end
 -- 推进到需要玩家决定或对局结束；结算界面自动领钱
 local function settle()
@@ -128,7 +129,7 @@ local function dump_card(c)
     facing = c.facing, cost = c.cost, sell_cost = c.sell_cost,
     bonus = playing and a.bonus or nil, perma_bonus = playing and a.perma_bonus or nil,
     played_this_ante = a.played_this_ante and true or nil, forced = a.forced_selection and true or nil,
-    couponed = a.couponed and true or nil,
+    couponed = a.couponed and true or nil, origin = c.base and c.base.suit_nominal_original or nil,
   }
 end
 local function dump_area(area)
@@ -173,7 +174,9 @@ local function dump()
     hands_played = round.hands_played, discards_used = round.discards_used,
     round_hands = resets.hands, round_discards = resets.discards,
     hand_limit = G.hand.config.card_limit, consumable_limit = G.consumeables.config.card_limit,
-    reroll_cost = round.reroll_cost, most_played = round.most_played_poker_hand,
+    reroll_cost = round.reroll_cost, reroll_base = resets.reroll_cost, reroll_override = resets.temp_reroll_cost,
+    reroll_increase = round.reroll_cost_increase, extra_hand_size = resets.temp_handsize,
+    hand_size = G.hand.config.real_card_limit or G.hand.config.card_limit, pack_from = decision[g.PACK_INTERRUPT], most_played = round.most_played_poker_hand,
     pack_choices = g.pack_choices, voucher = round.voucher, last_tarot_planet = g.last_tarot_planet,
     last_hand = g.last_hand_played, skips = g.skips, total_hands_played = g.hands_played,
     unused_discards = g.unused_discards,
@@ -230,6 +233,12 @@ local function highlight(positions)
     if not c.highlighted then G.hand:add_to_highlighted(c, true) end
   end
 end
+-- 消耗牌的目标。不用选牌的消耗牌不碰手牌
+local function aim(card, targets)
+  local c = card.ability.consumeable
+  if c and (c.max_highlighted or card.ability.name == 'Aura') then return highlight(targets) end
+  check(not targets or #targets == 0, '这张牌不用选目标')
+end
 local function in_pack() phase('tarot_pack', 'spectral_pack', 'planet_pack', 'standard_pack') end
 
 local actions = {}
@@ -272,7 +281,7 @@ function actions.leave_shop() phase 'shop'; G.FUNCS.toggle_shop() end
 function actions.pick(a)
   in_pack()
   local card = pick(G.pack_cards, a.index, '包里的牌')
-  highlight(a.targets)
+  aim(card, a.targets)
   G.FUNCS.use_card(button(card.ability.consumeable and 'can_use_consumeable' or 'can_select_card', card))
 end
 function actions.skip_pack()
@@ -283,7 +292,7 @@ function actions.skip_pack()
 end
 function actions.use(a)
   local card = pick(G.consumeables, a.index, '消耗牌')
-  highlight(a.targets)
+  aim(card, a.targets)
   G.FUNCS.use_card(button('can_use_consumeable', card))
 end
 function actions.sell(a) G.FUNCS.sell_card(button('can_sell_card', pick(G.consumeables, a.index, '消耗牌'))) end
@@ -352,12 +361,19 @@ local simple = {
   score_scale = function(v) G.GAME.starting_params.ante_scaling = v end,
   streams = function(v) for k, x in raw_pairs(v) do G.GAME.pseudorandom[k] = x end end,
   levels = function(v) for k, level in raw_pairs(v) do level_up_hand(nil, k, true, level - G.GAME.hands[k].level) end end,
+  -- 牌型打出过的次数，打出过的牌型同时变为可见
+  played = function(v)
+    for k, n in raw_pairs(v) do local h = G.GAME.hands[k]; h.played = n; if n > 0 then h.visible = true end end
+  end,
+  -- 跳过小盲、大盲能拿到的标签。要在进入选盲注之前改
+  skip_tags = function(v) G.GAME.round_resets.blind_tags.Small, G.GAME.round_resets.blind_tags.Big = v[1], v[2] end,
   tags = function(v) for _, key in ipairs(v) do add_tag(Tag(key)) end end,
   vouchers = function(v)
     for _, key in ipairs(v) do
       local center = assert(G.P_CENTERS[key], '未知优惠券')
       G.GAME.used_vouchers[key] = true
-      Card.apply_to_run(nil, center)
+      -- 有几张优惠券要读 self.ability
+      Card.apply_to_run({ ability = { name = center.name, extra = center.config.extra } }, center)
     end
   end,
   consumables = function(v)

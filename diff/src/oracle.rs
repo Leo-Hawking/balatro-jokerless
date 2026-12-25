@@ -14,7 +14,7 @@ pub struct Oracle {
     output: BufReader<ChildStdout>,
 }
 
-fn front(c: &Card) -> String {
+pub fn front(c: &Card) -> String {
     let rank = match c.rank {
         10 => "T".into(),
         11 => "J".into(),
@@ -31,10 +31,10 @@ fn front(c: &Card) -> String {
     };
     format!("{suit}_{rank}")
 }
-fn center(c: &Card) -> &'static str {
+pub fn center(c: &Card) -> &'static str {
     c.enhancement.map_or("c_base", |e| e.key())
 }
-fn edition(c: &Card) -> Option<&'static str> {
+pub fn edition(c: &Card) -> Option<&'static str> {
     c.edition.map(|e| match e {
         Edition::Foil => "foil",
         Edition::Holo => "holo",
@@ -112,10 +112,14 @@ impl Oracle {
         assert!(!line.is_empty(), "原版驱动提前退出：{:?}", self.child.wait());
         line
     }
-    fn send(&mut self, command: Value) -> Value {
+    /// 发一条命令，原样返回回复
+    pub fn request(&mut self, command: &Value) -> Value {
         writeln!(self.input, "{command}").unwrap();
         self.input.flush().unwrap();
-        let reply: Value = serde_json::from_str(&self.line()).unwrap();
+        serde_json::from_str(&self.line()).unwrap()
+    }
+    fn send(&mut self, command: Value) -> Value {
+        let reply = self.request(&command);
         assert_eq!(reply["ok"], true, "{command} → {reply}");
         reply
     }

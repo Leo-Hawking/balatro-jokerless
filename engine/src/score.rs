@@ -216,6 +216,38 @@ pub fn score(
     Score { hand, chips, mult, shattered }
 }
 
+/// 让倍率最高的出牌顺序（PLAN 6.4 节），返回原位置。
+/// 一张计分牌把倍率 m 变成 a*m + b，按 b/(a-1) 从大到小排；a = 1 的放最左，相同时保持原顺序。
+/// 幸运牌的 +20 按期望值算。背面朝下的牌放最左，不让顺序透露牌面。
+pub fn play_order(cards: &[Card]) -> Vec<usize> {
+    let weight = |c: &Card| {
+        if c.face_down || c.debuffed {
+            return f64::INFINITY;
+        }
+        let (mut a, mut b) = (1.0, 0.0);
+        for _ in 0..triggers(c) {
+            if let Some(e) = c.enhancement {
+                let chance = if e == Enhancement::Lucky { LUCKY_MULT_CHANCE } else { 1.0 };
+                b += ENHANCEMENT_MULT[e as usize] * chance;
+                a *= ENHANCEMENT_X_MULT[e as usize];
+                b *= ENHANCEMENT_X_MULT[e as usize];
+            }
+            match c.edition {
+                Some(Edition::Holo) => b += HOLO_MULT,
+                Some(Edition::Polychrome) => {
+                    a *= POLYCHROME_X_MULT;
+                    b *= POLYCHROME_X_MULT;
+                }
+                _ => {}
+            }
+        }
+        if a > 1.0 { b / (a - 1.0) } else { f64::INFINITY }
+    };
+    let mut order: Vec<usize> = (0..cards.len()).collect();
+    order.sort_by(|&x, &y| weight(&cards[y]).total_cmp(&weight(&cards[x])));
+    order
+}
+
 /// 红封多触发一次
 fn triggers(card: &Card) -> usize {
     if card.seal == Some(Seal::Red) { 2 } else { 1 }

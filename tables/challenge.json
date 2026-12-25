@@ -1,0 +1,39 @@
+{
+  "banned_keys": [
+    "bl_final_acorn",
+    "bl_final_heart",
+    "bl_final_leaf",
+    "c_judgement",
+    "c_soul",
+    "c_wraith",
+    "p_buffoon_jumbo_1",
+    "p_buffoon_mega_1",
+    "p_buffoon_normal_1",
+    "p_buffoon_normal_2",
+    "tag_buffoon",
+    "tag_foil",
+    "tag_holo",
+    "tag_negative",
+    "tag_polychrome",
+    "tag_rare",
+    "tag_top_up",
+    "tag_uncommon",
+    "v_antimatter"
+  ],
+  "custom_rules": [
+    "no_shop_jokers"
+  ],
+  "id": "c_jokerless_1",
+  "starting_params": {
+    "ante_scaling": 1,
+    "consumable_slots": 2,
+    "discards": 3,
+    "dollars": 4,
+    "erratic_suits_and_ranks": false,
+    "hand_size": 8,
+    "hands": 4,
+    "joker_slots": 0,
+    "no_faces": false,
+    "reroll_cost": 5
+  }
+}

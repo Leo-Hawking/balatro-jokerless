@@ -1,0 +1,371 @@
+[
+  {
+    "debuff": {},
+    "dollars": 3,
+    "key": "bl_small",
+    "mult": 1,
+    "name": "Small Blind",
+    "order": 1
+  },
+  {
+    "debuff": {},
+    "dollars": 4,
+    "key": "bl_big",
+    "mult": 1.5,
+    "name": "Big Blind",
+    "order": 2
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_hook",
+    "mult": 2,
+    "name": "The Hook",
+    "order": 3
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 6
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_ox",
+    "mult": 2,
+    "name": "The Ox",
+    "order": 4
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_house",
+    "mult": 2,
+    "name": "The House",
+    "order": 5
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_wall",
+    "mult": 4,
+    "name": "The Wall",
+    "order": 6
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_wheel",
+    "mult": 2,
+    "name": "The Wheel",
+    "order": 7
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_arm",
+    "mult": 2,
+    "name": "The Arm",
+    "order": 8
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {
+      "suit": "Clubs"
+    },
+    "dollars": 5,
+    "key": "bl_club",
+    "mult": 2,
+    "name": "The Club",
+    "order": 9
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_fish",
+    "mult": 2,
+    "name": "The Fish",
+    "order": 10
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {
+      "h_size_ge": 5
+    },
+    "dollars": 5,
+    "key": "bl_psychic",
+    "mult": 2,
+    "name": "The Psychic",
+    "order": 11
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {
+      "suit": "Spades"
+    },
+    "dollars": 5,
+    "key": "bl_goad",
+    "mult": 2,
+    "name": "The Goad",
+    "order": 12
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_water",
+    "mult": 2,
+    "name": "The Water",
+    "order": 13
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {
+      "suit": "Diamonds"
+    },
+    "dollars": 5,
+    "key": "bl_window",
+    "mult": 2,
+    "name": "The Window",
+    "order": 14
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_manacle",
+    "mult": 2,
+    "name": "The Manacle",
+    "order": 15
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 3
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_eye",
+    "mult": 2,
+    "name": "The Eye",
+    "order": 16
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_mouth",
+    "mult": 2,
+    "name": "The Mouth",
+    "order": 17
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 4
+    },
+    "debuff": {
+      "is_face": "face"
+    },
+    "dollars": 5,
+    "key": "bl_plant",
+    "mult": 2,
+    "name": "The Plant",
+    "order": 18
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 5
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_serpent",
+    "mult": 2,
+    "name": "The Serpent",
+    "order": 19
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_pillar",
+    "mult": 2,
+    "name": "The Pillar",
+    "order": 20
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_needle",
+    "mult": 1,
+    "name": "The Needle",
+    "order": 21
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 1
+    },
+    "debuff": {
+      "suit": "Hearts"
+    },
+    "dollars": 5,
+    "key": "bl_head",
+    "mult": 2,
+    "name": "The Head",
+    "order": 22
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 3
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_tooth",
+    "mult": 2,
+    "name": "The Tooth",
+    "order": 23
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_flint",
+    "mult": 2,
+    "name": "The Flint",
+    "order": 24
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 2
+    },
+    "debuff": {},
+    "dollars": 5,
+    "key": "bl_mark",
+    "mult": 2,
+    "name": "The Mark",
+    "order": 25
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 10,
+      "showdown": true
+    },
+    "debuff": {},
+    "dollars": 8,
+    "key": "bl_final_acorn",
+    "mult": 2,
+    "name": "Amber Acorn",
+    "order": 26
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 10,
+      "showdown": true
+    },
+    "debuff": {},
+    "dollars": 8,
+    "key": "bl_final_leaf",
+    "mult": 2,
+    "name": "Verdant Leaf",
+    "order": 27
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 10,
+      "showdown": true
+    },
+    "debuff": {},
+    "dollars": 8,
+    "key": "bl_final_vessel",
+    "mult": 6,
+    "name": "Violet Vessel",
+    "order": 28
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 10,
+      "showdown": true
+    },
+    "debuff": {},
+    "dollars": 8,
+    "key": "bl_final_heart",
+    "mult": 2,
+    "name": "Crimson Heart",
+    "order": 29
+  },
+  {
+    "boss": {
+      "max": 10,
+      "min": 10,
+      "showdown": true
+    },
+    "debuff": {},
+    "dollars": 8,
+    "key": "bl_final_bell",
+    "mult": 2,
+    "name": "Cerulean Bell",
+    "order": 30
+  }
+]

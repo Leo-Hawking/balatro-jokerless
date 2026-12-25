@@ -1,0 +1,225 @@
+[
+  {
+    "config": {
+      "type": "store_joker_create"
+    },
+    "key": "tag_uncommon",
+    "name": "Uncommon Tag",
+    "order": 1
+  },
+  {
+    "config": {
+      "odds": 3,
+      "type": "store_joker_create"
+    },
+    "key": "tag_rare",
+    "name": "Rare Tag",
+    "order": 2,
+    "requires": "j_blueprint"
+  },
+  {
+    "config": {
+      "edition": "negative",
+      "odds": 5,
+      "type": "store_joker_modify"
+    },
+    "key": "tag_negative",
+    "min_ante": 2,
+    "name": "Negative Tag",
+    "order": 3,
+    "requires": "e_negative"
+  },
+  {
+    "config": {
+      "edition": "foil",
+      "odds": 2,
+      "type": "store_joker_modify"
+    },
+    "key": "tag_foil",
+    "name": "Foil Tag",
+    "order": 4,
+    "requires": "e_foil"
+  },
+  {
+    "config": {
+      "edition": "holo",
+      "odds": 3,
+      "type": "store_joker_modify"
+    },
+    "key": "tag_holo",
+    "name": "Holographic Tag",
+    "order": 5,
+    "requires": "e_holo"
+  },
+  {
+    "config": {
+      "edition": "polychrome",
+      "odds": 4,
+      "type": "store_joker_modify"
+    },
+    "key": "tag_polychrome",
+    "name": "Polychrome Tag",
+    "order": 6,
+    "requires": "e_polychrome"
+  },
+  {
+    "config": {
+      "dollars": 25,
+      "type": "eval"
+    },
+    "key": "tag_investment",
+    "name": "Investment Tag",
+    "order": 7
+  },
+  {
+    "config": {
+      "type": "voucher_add"
+    },
+    "key": "tag_voucher",
+    "name": "Voucher Tag",
+    "order": 8
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_boss",
+    "name": "Boss Tag",
+    "order": 9
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_standard",
+    "min_ante": 2,
+    "name": "Standard Tag",
+    "order": 10
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_charm",
+    "name": "Charm Tag",
+    "order": 11
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_meteor",
+    "min_ante": 2,
+    "name": "Meteor Tag",
+    "order": 12
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_buffoon",
+    "min_ante": 2,
+    "name": "Buffoon Tag",
+    "order": 13
+  },
+  {
+    "config": {
+      "dollars_per_hand": 1,
+      "type": "immediate"
+    },
+    "key": "tag_handy",
+    "min_ante": 2,
+    "name": "Handy Tag",
+    "order": 14
+  },
+  {
+    "config": {
+      "dollars_per_discard": 1,
+      "type": "immediate"
+    },
+    "key": "tag_garbage",
+    "min_ante": 2,
+    "name": "Garbage Tag",
+    "order": 15
+  },
+  {
+    "config": {
+      "type": "new_blind_choice"
+    },
+    "key": "tag_ethereal",
+    "min_ante": 2,
+    "name": "Ethereal Tag",
+    "order": 16
+  },
+  {
+    "config": {
+      "type": "shop_final_pass"
+    },
+    "key": "tag_coupon",
+    "name": "Coupon Tag",
+    "order": 17
+  },
+  {
+    "config": {
+      "type": "tag_add"
+    },
+    "key": "tag_double",
+    "name": "Double Tag",
+    "order": 18
+  },
+  {
+    "config": {
+      "h_size": 3,
+      "type": "round_start_bonus"
+    },
+    "key": "tag_juggle",
+    "name": "Juggle Tag",
+    "order": 19
+  },
+  {
+    "config": {
+      "type": "shop_start"
+    },
+    "key": "tag_d_six",
+    "name": "D6 Tag",
+    "order": 20
+  },
+  {
+    "config": {
+      "spawn_jokers": 2,
+      "type": "immediate"
+    },
+    "key": "tag_top_up",
+    "min_ante": 2,
+    "name": "Top-up Tag",
+    "order": 21
+  },
+  {
+    "config": {
+      "skip_bonus": 5,
+      "type": "immediate"
+    },
+    "key": "tag_skip",
+    "name": "Skip Tag",
+    "order": 22
+  },
+  {
+    "config": {
+      "levels": 3,
+      "type": "immediate"
+    },
+    "key": "tag_orbital",
+    "min_ante": 2,
+    "name": "Orbital Tag",
+    "order": 23
+  },
+  {
+    "config": {
+      "max": 40,
+      "type": "immediate"
+    },
+    "key": "tag_economy",
+    "name": "Economy Tag",
+    "order": 24
+  }
+]

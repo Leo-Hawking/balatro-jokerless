@@ -1,0 +1,386 @@
+[
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_arcana_normal_1",
+    "kind": "Arcana",
+    "name": "Arcana Pack",
+    "order": 1,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_arcana_normal_2",
+    "kind": "Arcana",
+    "name": "Arcana Pack",
+    "order": 2,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_arcana_normal_3",
+    "kind": "Arcana",
+    "name": "Arcana Pack",
+    "order": 3,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_arcana_normal_4",
+    "kind": "Arcana",
+    "name": "Arcana Pack",
+    "order": 4,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_arcana_jumbo_1",
+    "kind": "Arcana",
+    "name": "Jumbo Arcana Pack",
+    "order": 5,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_arcana_jumbo_2",
+    "kind": "Arcana",
+    "name": "Jumbo Arcana Pack",
+    "order": 6,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_arcana_mega_1",
+    "kind": "Arcana",
+    "name": "Mega Arcana Pack",
+    "order": 7,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_arcana_mega_2",
+    "kind": "Arcana",
+    "name": "Mega Arcana Pack",
+    "order": 8,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_celestial_normal_1",
+    "kind": "Celestial",
+    "name": "Celestial Pack",
+    "order": 9,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_celestial_normal_2",
+    "kind": "Celestial",
+    "name": "Celestial Pack",
+    "order": 10,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_celestial_normal_3",
+    "kind": "Celestial",
+    "name": "Celestial Pack",
+    "order": 11,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_celestial_normal_4",
+    "kind": "Celestial",
+    "name": "Celestial Pack",
+    "order": 12,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_celestial_jumbo_1",
+    "kind": "Celestial",
+    "name": "Jumbo Celestial Pack",
+    "order": 13,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_celestial_jumbo_2",
+    "kind": "Celestial",
+    "name": "Jumbo Celestial Pack",
+    "order": 14,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_celestial_mega_1",
+    "kind": "Celestial",
+    "name": "Mega Celestial Pack",
+    "order": 15,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_celestial_mega_2",
+    "kind": "Celestial",
+    "name": "Mega Celestial Pack",
+    "order": 16,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_standard_normal_1",
+    "kind": "Standard",
+    "name": "Standard Pack",
+    "order": 17,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_standard_normal_2",
+    "kind": "Standard",
+    "name": "Standard Pack",
+    "order": 18,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_standard_normal_3",
+    "kind": "Standard",
+    "name": "Standard Pack",
+    "order": 19,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 3
+    },
+    "cost": 4,
+    "key": "p_standard_normal_4",
+    "kind": "Standard",
+    "name": "Standard Pack",
+    "order": 20,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_standard_jumbo_1",
+    "kind": "Standard",
+    "name": "Jumbo Standard Pack",
+    "order": 21,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 5
+    },
+    "cost": 6,
+    "key": "p_standard_jumbo_2",
+    "kind": "Standard",
+    "name": "Jumbo Standard Pack",
+    "order": 22,
+    "weight": 1
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_standard_mega_1",
+    "kind": "Standard",
+    "name": "Mega Standard Pack",
+    "order": 23,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 5
+    },
+    "cost": 8,
+    "key": "p_standard_mega_2",
+    "kind": "Standard",
+    "name": "Mega Standard Pack",
+    "order": 24,
+    "weight": 0.25
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "p_buffoon_normal_1",
+    "kind": "Buffoon",
+    "name": "Buffoon Pack",
+    "order": 25,
+    "weight": 0.6
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "p_buffoon_normal_2",
+    "kind": "Buffoon",
+    "name": "Buffoon Pack",
+    "order": 26,
+    "weight": 0.6
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 4
+    },
+    "cost": 6,
+    "key": "p_buffoon_jumbo_1",
+    "kind": "Buffoon",
+    "name": "Jumbo Buffoon Pack",
+    "order": 27,
+    "weight": 0.6
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 4
+    },
+    "cost": 8,
+    "key": "p_buffoon_mega_1",
+    "kind": "Buffoon",
+    "name": "Mega Buffoon Pack",
+    "order": 28,
+    "weight": 0.15
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "p_spectral_normal_1",
+    "kind": "Spectral",
+    "name": "Spectral Pack",
+    "order": 29,
+    "weight": 0.3
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "p_spectral_normal_2",
+    "kind": "Spectral",
+    "name": "Spectral Pack",
+    "order": 30,
+    "weight": 0.3
+  },
+  {
+    "config": {
+      "choose": 1,
+      "extra": 4
+    },
+    "cost": 6,
+    "key": "p_spectral_jumbo_1",
+    "kind": "Spectral",
+    "name": "Jumbo Spectral Pack",
+    "order": 31,
+    "weight": 0.3
+  },
+  {
+    "config": {
+      "choose": 2,
+      "extra": 4
+    },
+    "cost": 8,
+    "key": "p_spectral_mega_1",
+    "kind": "Spectral",
+    "name": "Mega Spectral Pack",
+    "order": 32,
+    "weight": 0.07
+  }
+]

@@ -1,0 +1,162 @@
+[
+  {
+    "config": {
+      "extra": 3,
+      "remove_card": true
+    },
+    "cost": 4,
+    "key": "c_familiar",
+    "name": "Familiar",
+    "order": 1
+  },
+  {
+    "config": {
+      "extra": 2,
+      "remove_card": true
+    },
+    "cost": 4,
+    "key": "c_grim",
+    "name": "Grim",
+    "order": 2
+  },
+  {
+    "config": {
+      "extra": 4,
+      "remove_card": true
+    },
+    "cost": 4,
+    "key": "c_incantation",
+    "name": "Incantation",
+    "order": 3
+  },
+  {
+    "config": {
+      "extra": "Gold",
+      "max_highlighted": 1
+    },
+    "cost": 4,
+    "key": "c_talisman",
+    "name": "Talisman",
+    "order": 4
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_aura",
+    "name": "Aura",
+    "order": 5
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_wraith",
+    "name": "Wraith",
+    "order": 6
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_sigil",
+    "name": "Sigil",
+    "order": 7
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_ouija",
+    "name": "Ouija",
+    "order": 8
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_ectoplasm",
+    "name": "Ectoplasm",
+    "order": 9
+  },
+  {
+    "config": {
+      "extra": {
+        "destroy": 5,
+        "dollars": 20
+      },
+      "remove_card": true
+    },
+    "cost": 4,
+    "key": "c_immolate",
+    "name": "Immolate",
+    "order": 10
+  },
+  {
+    "config": {
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "c_ankh",
+    "name": "Ankh",
+    "order": 11
+  },
+  {
+    "config": {
+      "extra": "Red",
+      "max_highlighted": 1
+    },
+    "cost": 4,
+    "key": "c_deja_vu",
+    "name": "Deja Vu",
+    "order": 12
+  },
+  {
+    "config": {
+      "extra": 2
+    },
+    "cost": 4,
+    "key": "c_hex",
+    "name": "Hex",
+    "order": 13
+  },
+  {
+    "config": {
+      "extra": "Blue",
+      "max_highlighted": 1
+    },
+    "cost": 4,
+    "key": "c_trance",
+    "name": "Trance",
+    "order": 14
+  },
+  {
+    "config": {
+      "extra": "Purple",
+      "max_highlighted": 1
+    },
+    "cost": 4,
+    "key": "c_medium",
+    "name": "Medium",
+    "order": 15
+  },
+  {
+    "config": {
+      "extra": 2,
+      "max_highlighted": 1
+    },
+    "cost": 4,
+    "key": "c_cryptid",
+    "name": "Cryptid",
+    "order": 16
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_soul",
+    "name": "The Soul",
+    "order": 17
+  },
+  {
+    "config": {},
+    "cost": 4,
+    "key": "c_black_hole",
+    "name": "Black Hole",
+    "order": 18
+  }
+]

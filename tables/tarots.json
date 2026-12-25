@@ -1,0 +1,212 @@
+[
+  {
+    "config": {},
+    "cost": 3,
+    "key": "c_fool",
+    "name": "The Fool",
+    "order": 1
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "mod_conv": "m_lucky"
+    },
+    "cost": 3,
+    "key": "c_magician",
+    "name": "The Magician",
+    "order": 2
+  },
+  {
+    "config": {
+      "planets": 2
+    },
+    "cost": 3,
+    "key": "c_high_priestess",
+    "name": "The High Priestess",
+    "order": 3
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "mod_conv": "m_mult"
+    },
+    "cost": 3,
+    "key": "c_empress",
+    "name": "The Empress",
+    "order": 4
+  },
+  {
+    "config": {
+      "tarots": 2
+    },
+    "cost": 3,
+    "key": "c_emperor",
+    "name": "The Emperor",
+    "order": 5
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "mod_conv": "m_bonus"
+    },
+    "cost": 3,
+    "key": "c_heirophant",
+    "name": "The Hierophant",
+    "order": 6
+  },
+  {
+    "config": {
+      "max_highlighted": 1,
+      "mod_conv": "m_wild"
+    },
+    "cost": 3,
+    "key": "c_lovers",
+    "name": "The Lovers",
+    "order": 7
+  },
+  {
+    "config": {
+      "max_highlighted": 1,
+      "mod_conv": "m_steel"
+    },
+    "cost": 3,
+    "key": "c_chariot",
+    "name": "The Chariot",
+    "order": 8
+  },
+  {
+    "config": {
+      "max_highlighted": 1,
+      "mod_conv": "m_glass"
+    },
+    "cost": 3,
+    "key": "c_justice",
+    "name": "Justice",
+    "order": 9
+  },
+  {
+    "config": {
+      "extra": 20
+    },
+    "cost": 3,
+    "key": "c_hermit",
+    "name": "The Hermit",
+    "order": 10
+  },
+  {
+    "config": {
+      "extra": 4
+    },
+    "cost": 3,
+    "key": "c_wheel_of_fortune",
+    "name": "The Wheel of Fortune",
+    "order": 11
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "mod_conv": "up_rank"
+    },
+    "cost": 3,
+    "key": "c_strength",
+    "name": "Strength",
+    "order": 12
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "remove_card": true
+    },
+    "cost": 3,
+    "key": "c_hanged_man",
+    "name": "The Hanged Man",
+    "order": 13
+  },
+  {
+    "config": {
+      "max_highlighted": 2,
+      "min_highlighted": 2,
+      "mod_conv": "card"
+    },
+    "cost": 3,
+    "key": "c_death",
+    "name": "Death",
+    "order": 14
+  },
+  {
+    "config": {
+      "extra": 50
+    },
+    "cost": 3,
+    "key": "c_temperance",
+    "name": "Temperance",
+    "order": 15
+  },
+  {
+    "config": {
+      "max_highlighted": 1,
+      "mod_conv": "m_gold"
+    },
+    "cost": 3,
+    "key": "c_devil",
+    "name": "The Devil",
+    "order": 16
+  },
+  {
+    "config": {
+      "max_highlighted": 1,
+      "mod_conv": "m_stone"
+    },
+    "cost": 3,
+    "key": "c_tower",
+    "name": "The Tower",
+    "order": 17
+  },
+  {
+    "config": {
+      "max_highlighted": 3,
+      "suit_conv": "Diamonds"
+    },
+    "cost": 3,
+    "key": "c_star",
+    "name": "The Star",
+    "order": 18
+  },
+  {
+    "config": {
+      "max_highlighted": 3,
+      "suit_conv": "Clubs"
+    },
+    "cost": 3,
+    "key": "c_moon",
+    "name": "The Moon",
+    "order": 19
+  },
+  {
+    "config": {
+      "max_highlighted": 3,
+      "suit_conv": "Hearts"
+    },
+    "cost": 3,
+    "key": "c_sun",
+    "name": "The Sun",
+    "order": 20
+  },
+  {
+    "config": {},
+    "cost": 3,
+    "key": "c_judgement",
+    "name": "Judgement",
+    "order": 21
+  },
+  {
+    "config": {
+      "max_highlighted": 3,
+      "suit_conv": "Spades"
+    },
+    "cost": 3,
+    "key": "c_world",
+    "name": "The World",
+    "order": 22
+  }
+]

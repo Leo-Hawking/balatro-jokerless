@@ -1,0 +1,40 @@
+[
+  {
+    "config": {},
+    "key": "e_base",
+    "name": "Base",
+    "order": 1
+  },
+  {
+    "config": {
+      "extra": 50
+    },
+    "key": "e_foil",
+    "name": "Foil",
+    "order": 2
+  },
+  {
+    "config": {
+      "extra": 10
+    },
+    "key": "e_holo",
+    "name": "Holographic",
+    "order": 3
+  },
+  {
+    "config": {
+      "extra": 1.5
+    },
+    "key": "e_polychrome",
+    "name": "Polychrome",
+    "order": 4
+  },
+  {
+    "config": {
+      "extra": 1
+    },
+    "key": "e_negative",
+    "name": "Negative",
+    "order": 5
+  }
+]

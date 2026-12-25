@@ -16,7 +16,8 @@
 
 | 工具 | 版本 |
 |---|---|
-| LuaJIT | 2.1.1761786044（Ubuntu 包 2.1.0+openresty20251030-1） |
+| LuaJIT（Linux） | 2.1.1761786044（Ubuntu 包 2.1.0+openresty20251030-1） |
+| LuaJIT（游戏自带 `lua51.dll`） | 2.0.5。和上面那份的 `pairs` 顺序不同，见 MECHANICS 第 19 条 |
 | Rust | 1.100.1 |
 | Python | 3.14 |
 
@@ -37,4 +38,13 @@ cargo test
 source .venv/bin/activate
 maturin develop --release -m py/Cargo.toml
 pytest
+```
+
+依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。
+
+## 重新导出数值表
+
+```bash
+oracle/luajit oracle/export_tables.lua vendor/balatro_src tables
+oracle/win/run.sh oracle/win/hand_order.lua <任意空文件> tables/hand_pairs_order.json
 ```

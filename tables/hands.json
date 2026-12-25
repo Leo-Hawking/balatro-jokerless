@@ -1,0 +1,122 @@
+[
+  {
+    "key": "Flush Five",
+    "l_chips": 50,
+    "l_mult": 3,
+    "level": 1,
+    "order": 1,
+    "s_chips": 160,
+    "s_mult": 16,
+    "visible": false
+  },
+  {
+    "key": "Flush House",
+    "l_chips": 40,
+    "l_mult": 4,
+    "level": 1,
+    "order": 2,
+    "s_chips": 140,
+    "s_mult": 14,
+    "visible": false
+  },
+  {
+    "key": "Five of a Kind",
+    "l_chips": 35,
+    "l_mult": 3,
+    "level": 1,
+    "order": 3,
+    "s_chips": 120,
+    "s_mult": 12,
+    "visible": false
+  },
+  {
+    "key": "Straight Flush",
+    "l_chips": 40,
+    "l_mult": 4,
+    "level": 1,
+    "order": 4,
+    "s_chips": 100,
+    "s_mult": 8,
+    "visible": true
+  },
+  {
+    "key": "Four of a Kind",
+    "l_chips": 30,
+    "l_mult": 3,
+    "level": 1,
+    "order": 5,
+    "s_chips": 60,
+    "s_mult": 7,
+    "visible": true
+  },
+  {
+    "key": "Full House",
+    "l_chips": 25,
+    "l_mult": 2,
+    "level": 1,
+    "order": 6,
+    "s_chips": 40,
+    "s_mult": 4,
+    "visible": true
+  },
+  {
+    "key": "Flush",
+    "l_chips": 15,
+    "l_mult": 2,
+    "level": 1,
+    "order": 7,
+    "s_chips": 35,
+    "s_mult": 4,
+    "visible": true
+  },
+  {
+    "key": "Straight",
+    "l_chips": 30,
+    "l_mult": 3,
+    "level": 1,
+    "order": 8,
+    "s_chips": 30,
+    "s_mult": 4,
+    "visible": true
+  },
+  {
+    "key": "Three of a Kind",
+    "l_chips": 20,
+    "l_mult": 2,
+    "level": 1,
+    "order": 9,
+    "s_chips": 30,
+    "s_mult": 3,
+    "visible": true
+  },
+  {
+    "key": "Two Pair",
+    "l_chips": 20,
+    "l_mult": 1,
+    "level": 1,
+    "order": 10,
+    "s_chips": 20,
+    "s_mult": 2,
+    "visible": true
+  },
+  {
+    "key": "Pair",
+    "l_chips": 15,
+    "l_mult": 1,
+    "level": 1,
+    "order": 11,
+    "s_chips": 10,
+    "s_mult": 2,
+    "visible": true
+  },
+  {
+    "key": "High Card",
+    "l_chips": 10,
+    "l_mult": 1,
+    "level": 1,
+    "order": 12,
+    "s_chips": 5,
+    "s_mult": 1,
+    "visible": true
+  }
+]

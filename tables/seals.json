@@ -1,0 +1,18 @@
+[
+  {
+    "key": "Gold",
+    "order": 1
+  },
+  {
+    "key": "Red",
+    "order": 2
+  },
+  {
+    "key": "Blue",
+    "order": 3
+  },
+  {
+    "key": "Purple",
+    "order": 4
+  }
+]

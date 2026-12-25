@@ -31,6 +31,36 @@ trial.resample_hidden()
 trial.step(action)
 ```
 
+完整一点的例子：每个候选动作重抽几次、随机打到本回合结束，选平均得分最高的。它只示范接口怎么用，不是认真的策略。
+
+```python
+import random
+from balatro_rl import Env
+
+def rollout(env, action, seed):
+    """重抽后走这一步，再随机出牌到回合结束，返回这一回合的得分。"""
+    trial, rng, score = env.clone(), random.Random(seed), 0.0
+    trial.resample_hidden(seed)
+    while True:
+        _, done, events = trial.step(action)
+        score += sum(e[4] for e in events if e[0] == "hand_scored")
+        if done or trial.observe()["phase"] != "hand":
+            return score
+        action = rng.choice([a for a in trial.legal_actions() if a[0] in ("play", "discard")])
+
+def choose(env, rng):
+    actions = env.legal_actions()
+    if env.observe()["phase"] != "hand":
+        return rng.choice(actions)
+    some = rng.sample(actions, min(30, len(actions)))
+    return max(some, key=lambda a: sum(rollout(env, a, seed) for seed in range(8)))
+
+env, rng, done = Env(1, score_scale=0.2), random.Random(0), False
+while not done:
+    reward, done, events = env.step(choose(env, rng))
+print("通关" if reward else "失败", env.observe()["ante"])
+```
+
 ## 自定义开局
 
 `start_state` 里没写的部分和正常开局相同：

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["engine", "py"]
+members = ["engine", "py", "diff"]
 # 让 `cargo test` 不依赖 Python；绑定用 maturin 构建
-default-members = ["engine"]
+default-members = ["engine", "diff"]
 
 [workspace.package]
 version = "0.1.0"

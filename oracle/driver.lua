@@ -369,6 +369,11 @@ local simple = {
     end
   end,
 }
+-- 计分对照用
+simple.seed = function(v) G.GAME.pseudorandom = { seed = v, hashed_seed = pseudohash(v) } end
+simple.most_played = function(v) G.GAME.current_round.most_played_poker_hand = v end
+simple.eye_used = function(v) for _, k in ipairs(v) do G.GAME.blind.hands[k] = true end end
+simple.mouth_hand = function(v) G.GAME.blind.only_hand = v end
 local set_order = { 'ante', 'boss', 'score_scale', 'dollars', 'vouchers', 'hand_limit', 'levels', 'tags', 'consumables' }
 function commands.set_state(m)
   local fields, done = m.state, { deck = true, hand = true, discard = true, blind = true }
@@ -435,6 +440,8 @@ function commands.call(m)
   for i = 1, table.maxn(results) do out[i] = results[i] == nil and json.null or plain(results[i], 5) end
   return out
 end
+
+commands.score_batch = require 'score_batch' (reply_to)
 
 for line in io.lines() do
   local ok, result = pcall(function()

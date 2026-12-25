@@ -1,5 +1,38 @@
 use std::{collections::HashMap, f64::consts::PI};
 
+/// 规则代码只通过这个接口取随机数，每类事件用自己的 key，名称与原版相同
+pub trait Rng {
+    /// [0,1)
+    fn roll(&mut self, key: &str) -> f64;
+    /// 1..=n
+    fn pick(&mut self, key: &str, n: usize) -> usize;
+    fn shuffle<T>(&mut self, v: &mut [T], key: &str);
+}
+impl Rng for Streams {
+    fn roll(&mut self, key: &str) -> f64 { self.roll(key) }
+    fn pick(&mut self, key: &str, n: usize) -> usize { self.pick(key, n) }
+    fn shuffle<T>(&mut self, v: &mut [T], key: &str) { self.shuffle(v, key) }
+}
+
+/// 训练用的快速随机数（SplitMix64），不分流，和原版只求分布相同
+pub struct Fast(pub u64);
+impl Fast {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+}
+impl Rng for Fast {
+    fn roll(&mut self, _: &str) -> f64 { (self.next() >> 11) as f64 / (1u64 << 53) as f64 }
+    fn pick(&mut self, key: &str, n: usize) -> usize { (self.roll(key) * n as f64) as usize + 1 }
+    fn shuffle<T>(&mut self, v: &mut [T], key: &str) {
+        for i in (1..v.len()).rev() { let j = self.pick(key, i + 1) - 1; v.swap(i, j); }
+    }
+}
+
 /// 字符串 → [0,1)。Lua 的 `x % 1` 等于 x - floor(x)。
 pub fn pseudohash(s: &str) -> f64 {
     let mut num = 1.0f64;
@@ -50,6 +83,8 @@ impl Streams {
     pub fn new(seed: &str) -> Self {
         Self { seed: seed.into(), hashed: pseudohash(seed), state: HashMap::new() }
     }
+    /// 一条流的当前值；还没用过时是 None
+    pub fn state(&self, key: &str) -> Option<f64> { self.state.get(key).copied() }
     /// 对应原版 pseudoseed(key)，每调用一次，这条流前进一步
     pub fn seed(&mut self, key: &str) -> f64 {
         let seed = &self.seed;

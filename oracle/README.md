@@ -22,6 +22,8 @@ with Oracle() as o:
 | `set_state` | `state` | 直接改状态，字段见 `driver.lua` 的 `simple` 和 `commands.set_state` |
 | `call` | `func`、`args`；可选 `settle` | 调用原版函数，如 `G.GAME.blind:get_type`。参数 `{"$": "G.hand.cards.1"}` 表示原版对象 |
 
+`score_batch` 供 `diff/` 批量对照计分用，格式见 [lib/score_batch.lua](lib/score_batch.lua)。它跳过动画，用完进程就退出。
+
 成功时返回 `{"ok":true,"frames":…,"state":…,"result":…}`。动作不合法时返回 `{"ok":false,"illegal":原因}`，状态不变。其他错误返回 `{"ok":false,"error":原因}`，这时应当重启驱动。加上 `"quiet":true` 则只返回阶段，不返回完整状态。
 
 ## 动作

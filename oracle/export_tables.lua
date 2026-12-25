@@ -86,7 +86,16 @@ save('editions', rows(G.P_CENTERS, { 'name', 'order', 'config' }, set 'Edition')
 save('seals', rows(G.P_SEALS, { 'order' }))
 save('blinds', rows(G.P_BLINDS, { 'name', 'order', 'dollars', 'mult', 'debuff', 'boss' }))
 save('tags', rows(G.P_TAGS, { 'name', 'order', 'config', 'min_ante', 'requires' }))
-save('cards', rows(G.P_CARDS, { 'suit', 'value' }))
+-- 点数和筹码写在原版 Card:set_base 的代码里，所以逐张调用它取出来
+require 'engine/node'
+require 'engine/moveable'
+require 'card'
+for _, card in pairs(G.P_CARDS) do
+  local c = { config = {}, set_sprites = function() end }
+  Card.set_base(c, card, true)
+  card.rank, card.chips = c.base.id, c.base.nominal
+end
+save('cards', rows(G.P_CARDS, { 'suit', 'value', 'rank', 'chips' }))
 save('hands', rows(G.GAME.hands, { 'order', 'visible', 'level', 's_chips', 's_mult', 'l_chips', 'l_mult' }))
 
 ---------------------------------------------------------------- 无小丑挑战

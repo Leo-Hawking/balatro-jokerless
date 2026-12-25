@@ -1,0 +1,9 @@
+[package]
+name = "balatro-diff"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+balatro-engine = { path = "../engine" }
+serde_json = "1"

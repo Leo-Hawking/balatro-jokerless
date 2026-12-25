@@ -42,6 +42,15 @@ pytest
 
 原版驱动的测试约 2 分钟。拆成几组同时跑只要半分钟，例如 `pytest tests/test_oracle.py -k settled`。
 
+计分对照可以单独跑，`--full` 走完整的出牌流程，`--seed` 换一批局面：
+
+```bash
+cargo run --release -p balatro-diff -- --hands 1000000
+cargo run --release -p balatro-diff -- --full --hands 1500
+```
+
+如果 `cargo` 没有输出、一直卡住，多半是 `sccache` 的服务没起来，在命令前加 `RUSTC_WRAPPER=` 即可绕过。
+
 依赖游戏 DLL 的测试在 WSL2 里通过 PowerShell 运行，默认读 D 盘的游戏目录；路径不同时设置 `BALATRO_DIR`。找不到时会跳过。
 
 ## 重新导出数值表

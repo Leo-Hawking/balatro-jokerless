@@ -1,0 +1,35 @@
+"""根种子的划分（training-plan 08 的 V1）。
+
+开局种子和 resample_hidden 的分支种子走同一个快速随机数，数值相同就会撞流，所以所有区间互不重叠。
+"""
+
+DIAGNOSTICS = range(0, 4096)  # 写计划时已经看过，只作回归，不算成绩
+DEV = range(1_000_000, 1_004_096)  # 固定配对清单，各路线和基线都在这一份上比
+DEV_PILOT = range(1_100_000, 1_102_048)  # 轮换清单，正式开跑前调学习率用
+CONFIRM = range(1_200_000, 1_216_384)  # 新鲜 Dev，只给 confirm.py 确认选定的设置用一次
+PROBE = range(1_310_000, 1_326_384)  # 量物品和商店规则值多少，只看差值，不算成绩
+CONFIRM2 = range(1_400_000, 1_416_384)  # 新鲜 Dev，只给第二底注选定的设置确认一次
+CONFIRM3 = range(1_500_000, 1_516_384)  # 新鲜 Dev，只给出牌和商店联合训练确认一次
+TEST = range(2_000_000, 2_065_536)  # 封存，还没用过
+ANCHOR_ROOTS = range(10_000_000, 10_004_096)  # Train：G2 走到大盲、Boss 的练习入口
+ANCHOR_ROOTS2 = range(10_100_000, 10_104_096)  # Train：学会第一底注的策略走到第二底注的练习入口
+
+_BLOCK = 1 << 26
+
+
+def train_root(init: int, i: int) -> int:
+    """第 init 个初始化的第 i 个 Train 新开局。"""
+    assert 0 <= i < _BLOCK
+    return (1 << 32) + init * _BLOCK + i
+
+
+def branch_seed(init: int, i: int) -> int:
+    """恢复练习入口后重抽未知未来用的种子。"""
+    assert 0 <= i < _BLOCK
+    return (1 << 48) + init * _BLOCK + i
+
+
+def dev_branch(i: int) -> int:
+    """评估时恢复 Dev 入口用的分支种子，各策略共用同一串。"""
+    assert 0 <= i < _BLOCK
+    return (1 << 49) + i

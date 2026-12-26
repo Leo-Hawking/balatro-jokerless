@@ -1,0 +1,170 @@
+"""报告用的网页零件：几种 SVG 图、表格、提示框。不依赖画图库，一个文件就能打开，深浅两种底色都能看。
+
+颜色只用三个系列色和一个灰色，已用色觉差异检查过；每张图都配一张折叠的数据表。
+"""
+
+import json
+from html import escape
+
+CSS = """
+@font-face{font-family:Quote;src:local("Microsoft YaHei"),local("PingFang SC"),local("Noto Sans CJK SC"),local("Noto Sans SC");unicode-range:U+2018-201D}
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--grid:#e7e7e7;--axis:#c2c2c2;--line:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--s3:#00b894;--s0:#a3a3a3;--wash:#f1f5fb}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s0:#7d7d7d;--wash:#1b232e}}
+:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s0:#7d7d7d;--wash:#1b232e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.75 Quote,"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:30px;line-height:1.3;margin:0 0 6px}
+h2{font-size:22px;margin:52px 0 12px;padding-top:20px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:30px 0 8px}
+p,ul,ol{margin:10px 0}li{margin:5px 0}
+.sub{color:var(--soft);margin:0 0 24px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:22px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.tile b{display:block;font-size:28px;font-weight:600;line-height:1.3}.tile span{color:var(--soft);font-size:14px;line-height:1.5;display:block}
+figure{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:20px 0;padding:18px 18px 12px}
+figcaption{font-weight:600;margin-bottom:2px}figure .note{color:var(--soft);font-size:14px;margin:0 0 10px;line-height:1.6}
+svg{display:block;width:100%;height:auto;overflow:visible}
+@media (max-width:700px){.plot{overflow-x:auto;padding:8px 0 0 10px}.plot svg{width:640px}}
+svg text{fill:var(--soft);font-size:13px}svg text.v{fill:var(--ink);font-weight:600}svg text.n{fill:var(--ink)}
+.hit{fill:transparent;outline:none}.hot{outline:none}.hot:hover .mark,.hot:focus-visible .mark{filter:brightness(1.12)}.hot .hair{opacity:0}.hot:hover .hair,.hot:focus-visible .hair{opacity:1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--soft);margin:4px 0 8px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}.legend i.dot{border-radius:50%}.legend i.bar{height:3px;width:18px;vertical-align:4px}
+.wide{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;font-size:14px;line-height:1.5;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--soft);font-weight:600;white-space:nowrap}th:first-child,td:first-child{text-align:left}.text td,.text th{text-align:left}.wide:not(.text) td{white-space:nowrap}
+details{margin:10px 0}summary{cursor:pointer;color:var(--soft);font-size:14px}
+code{font:13px/1.6 ui-monospace,Consolas,Menlo,monospace;background:var(--wash);padding:1px 5px;border-radius:4px}pre{background:var(--wash);padding:12px 14px;border-radius:8px;overflow-x:auto}pre code{background:none;padding:0}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:8px;padding:8px 11px;font-size:13px;line-height:1.6;box-shadow:0 4px 16px rgba(0,0,0,.16);opacity:0;z-index:9;max-width:320px}
+#tip .t{color:var(--soft)}#tip i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:7px;vertical-align:4px}#tip b{margin-right:7px}
+@media print{details{display:block}figure{break-inside:avoid}}
+"""
+
+JS = """
+const tip=document.getElementById('tip');
+function show(el,x,y){const d=JSON.parse(el.dataset.tip);tip.replaceChildren();
+ const t=document.createElement('div');t.className='t';t.textContent=d[0];tip.append(t);
+ for(const [value,label,color] of d.slice(1)){const r=document.createElement('div');
+  if(color){const k=document.createElement('i');k.style.background='var('+color+')';r.append(k)}
+  const b=document.createElement('b');b.textContent=value;r.append(b,document.createTextNode(label));tip.append(r)}
+ const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(innerWidth-w-8,x+14))+'px';tip.style.top=(y+h+20>innerHeight?y-h-12:y+14)+'px';tip.style.opacity=1}
+for(const el of document.querySelectorAll('[data-tip]')){
+ el.addEventListener('pointermove',e=>show(el,e.clientX,e.clientY));el.addEventListener('pointerleave',()=>tip.style.opacity=0);
+ el.addEventListener('focus',()=>{const r=el.getBoundingClientRect();show(el,r.left+r.width/2,r.top+r.height/2)});el.addEventListener('blur',()=>tip.style.opacity=0)}
+"""
+
+
+def page(title, body):
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title><style>{CSS}</style></head>
+<body><main>
+{body}
+</main><div id="tip" role="status"></div><script>{JS}</script></body></html>
+"""
+
+
+def table(head, rows, text=False):
+    """单元格里可以有标签，调用处负责转义。text 时全部左对齐。"""
+    cells = lambda tag, xs: "".join(f"<{tag}>{x}</{tag}>" for x in xs)
+    body = "".join(f"<tr>{cells('td', r)}</tr>" for r in rows)
+    return f'<div class="wide{" text" * text}"><table><thead><tr>{cells("th", head)}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def fold(title, inner):
+    return f"<details><summary>{title}</summary>{inner}</details>"
+
+
+def tiles(items):
+    return '<div class="tiles">' + "".join(f'<div class="tile"><span>{name}</span><b>{value}</b><span>{note}</span></div>' for name, value, note in items) + "</div>"
+
+
+def legend(items, shape=""):
+    return '<div class="legend">' + "".join(f'<span><i class="{shape}" style="background:var({color})"></i>{name}</span>' for name, color in items) + "</div>"
+
+
+def figure(title, note, svg, data="", key=""):
+    return f'<figure><figcaption>{title}</figcaption><p class="note">{note}</p>{key}<div class="plot">{svg}</div>{fold("数据表", data) if data else ""}</figure>'
+
+
+def _hot(tip, inner):
+    return f"<g class=\"hot\" tabindex=\"0\" data-tip='{escape(json.dumps(tip, ensure_ascii=False), quote=True)}'>{inner}</g>"
+
+
+def _svg(w, h, inner, label):
+    return f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label, quote=True)}">{inner}</svg>'
+
+
+def _bar(x, y, w, h, color):
+    """横条：左端贴基线是方的，右端 4 像素圆角。"""
+    r = min(4, w)
+    return f'<path class="mark" fill="var({color})" d="M{x:.1f},{y}h{w - r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},{r:.1f}v{h - 2 * r:.1f}a{r:.1f},{r:.1f} 0 0 1 -{r:.1f},{r:.1f}h-{w - r:.1f}z"/>'
+
+
+def bars(rows, top, fmt, label, left=170, width=860, step=34, tick=None):
+    """横条图。rows: (名字, 值, 颜色, 提示行)。"""
+    x, h = lambda v: left + v / top * (width - left - 70), step * len(rows) + 24
+    out = [f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="0" y2="{h - 22}" stroke="var(--grid)"/><text x="{x(t):.1f}" y="{h - 6}" text-anchor="middle">{fmt(t)}</text>' for t in tick or ()]
+    for i, (name, v, color, tip) in enumerate(rows):
+        y = i * step + 8
+        out.append(_hot([name, *tip], f'<rect class="hit" x="0" y="{y - 8}" width="{width}" height="{step}"/>{_bar(left, y, max(x(v) - left, 1), 18, color)}'
+                        f'<text class="n" x="{left - 10}" y="{y + 14}" text-anchor="end">{escape(name)}</text><text class="v" x="{x(v) + 8:.1f}" y="{y + 14}">{fmt(v)}</text>'))  # fmt: skip
+    out.append(f'<line x1="{left}" x2="{left}" y1="0" y2="{h - 22}" stroke="var(--axis)"/>')
+    return _svg(width, h, "".join(out), label)
+
+
+def dots(rows, low, high, tick, fmt, label, left=190, width=860, step=40, mark=None):
+    """点图。rows: (名字, [(值, 颜色, 是否空心小点)], (下限, 上限, 颜色) 或 None, 提示行)。mark: (值, 名字) 画一条参考虚线。"""
+    x, h, head = lambda v: left + (v - low) / (high - low) * (width - left - 60), step * len(rows) + 26, 22 if mark else 0
+    out = [f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{head}" y2="{head + h - 24}" stroke="var(--grid)"/><text x="{x(t):.1f}" y="{head + h - 6}" text-anchor="middle">{fmt(t)}</text>' for t in tick]
+    if mark:
+        out.append(f'<line x1="{x(mark[0]):.1f}" x2="{x(mark[0]):.1f}" y1="{head - 4}" y2="{head + h - 24}" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="{x(mark[0]):.1f}" y="12" text-anchor="middle">{escape(mark[1])}</text>')
+    for i, (name, points, span, tip) in enumerate(rows):
+        y = head + i * step + step / 2
+        inner = f'<rect class="hit" x="0" y="{y - step / 2}" width="{width}" height="{step}"/><text class="n" x="{left - 14}" y="{y + 5}" text-anchor="end">{escape(name)}</text>'
+        if span:
+            inner += f'<line x1="{x(span[0]):.1f}" x2="{x(span[1]):.1f}" y1="{y}" y2="{y}" stroke="var({span[2]})" stroke-width="2" stroke-linecap="round"/>'
+        for v, color, small in points:
+            inner += f'<circle class="mark" cx="{x(v):.1f}" cy="{y}" r="{3 if small else 6}" fill="var({color})" stroke="var(--card)" stroke-width="{1 if small else 2}"/>'
+        out.append(_hot([name, *tip], inner))
+    return _svg(width, h + head, "".join(out), label)
+
+
+def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=860, height=320, mark=None, note=""):
+    """折线图。series: [(名字, 值, 颜色)]，悬停时一次列出全部系列。tick、xtick 是纵轴和横轴的刻度。mark: (值, 名字) 画一条参考虚线。"""
+    right, bottom = 110, 44
+    x, y = (lambda v: left + (v - xs[0]) / (xs[-1] - xs[0]) * (width - left - right)), (lambda v: 10 + (high - v) / (high - low) * (height - bottom - 10))
+    out = [f'<line x1="{left}" x2="{width - right}" y1="{y(t):.1f}" y2="{y(t):.1f}" stroke="var(--grid)"/><text x="{left - 8}" y="{y(t) + 4:.1f}" text-anchor="end">{fmt(t)}</text>' for t in tick]
+    out += [f'<text x="{x(v):.1f}" y="{height - bottom + 20}" text-anchor="middle">{xfmt(v)}</text>' for v in xtick]
+    out.append(f'<text x="{(left + width - right) / 2}" y="{height - 4}" text-anchor="middle">{escape(note)}</text>')
+    if mark:
+        out.append(f'<line x1="{left}" x2="{width - right}" y1="{y(mark[0]):.1f}" y2="{y(mark[0]):.1f}" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="{width - right - 4}" y="{y(mark[0]) + 17:.1f}" text-anchor="end">{escape(mark[1])}</text>')
+    ends = sorted((y(v[-1]), name) for name, v, _ in series)
+    place = {name: h for h, name in ends}
+    for (a, _), (b, name) in zip(ends, ends[1:]):
+        place[name] = max(place[name], a + 17)
+    for name, v, color in series:
+        path = " ".join(f"{x(a):.1f},{y(b):.1f}" for a, b in zip(xs, v))
+        out.append(f'<polyline points="{path}" fill="none" stroke="var({color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="{x(xs[-1]):.1f}" cy="{y(v[-1]):.1f}" r="4" fill="var({color})" stroke="var(--card)" stroke-width="2"/>')
+        out.append(f'<text class="n" x="{x(xs[-1]) + 10:.1f}" y="{place[name] + 5:.1f}">{escape(name)}</text>')
+    half = (x(xs[1]) - x(xs[0])) / 2
+    for i, v in enumerate(xs):
+        tip = [f"{note} {xfmt(v)}", *([fmt(s[i], True), name, color] for name, s, color in series)]
+        out.append(_hot(tip, f'<rect class="hit" x="{x(v) - half:.1f}" y="0" width="{2 * half:.1f}" height="{height - bottom}"/><line class="hair" x1="{x(v):.1f}" x2="{x(v):.1f}" y1="10" y2="{height - bottom}" stroke="var(--axis)"/>'))
+    return _svg(width, height, "".join(out), label)
+
+
+def columns(groups, series, top, tick, fmt, label, left=44, width=860, height=300, unit=""):
+    """分组柱状图。groups: 横轴名字；series: [(名字, 值, 颜色)]。"""
+    bottom, y = 30, lambda v: 22 + (top - v) / top * (height - 30 - 22)
+    slot, thick = (width - left) / len(groups), 24
+    out = [f'<line x1="{left}" x2="{width}" y1="{y(t):.1f}" y2="{y(t):.1f}" stroke="var({"--grid" if t else "--axis"})"/><text x="{left - 8}" y="{y(t) + 4:.1f}" text-anchor="end">{fmt(t)}</text>' for t in tick]
+    out.append(f'<text x="{left - 8}" y="10" text-anchor="end">{escape(unit)}</text>')
+    for i, group in enumerate(groups):
+        mid, inner = left + slot * (i + 0.5), ""
+        for j, (_, v, color) in enumerate(series):
+            a, h = mid + (j - len(series) / 2) * (thick + 2) + 1, y(0) - y(v[i])
+            r = min(4, h)
+            inner += f'<path class="mark" fill="var({color})" d="M{a:.1f},{y(0):.1f}v-{h - r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},-{r:.1f}h{thick - 2 * r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},{r:.1f}v{h - r:.1f}z"/><text class="v" x="{a + thick / 2:.1f}" y="{y(v[i]) - 6:.1f}" text-anchor="middle">{fmt(v[i])}</text>'
+        out.append(_hot([group, *([fmt(v[i]), name, color] for name, v, color in series)], f'<rect class="hit" x="{mid - slot / 2:.1f}" y="0" width="{slot:.1f}" height="{height - bottom}"/>{inner}'))
+        out.append(f'<text class="n" x="{mid:.1f}" y="{height - 8}" text-anchor="middle">{escape(group)}</text>')
+    return _svg(width, height, "".join(out), label)

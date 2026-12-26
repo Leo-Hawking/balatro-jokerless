@@ -1,0 +1,186 @@
+"""推进一批并行对局。选盲固定为开打；商店由固定规则处理，或者停下来交给商店网络（build=None）。"""
+
+import json
+from typing import NamedTuple
+
+import numpy as np
+from balatro_rl import HANDS, Env
+
+from .encoding import MASKS, table
+from .rewards import settle
+from .splits import branch_seed, train_root
+
+# ---------------------------------------------------------------- 固定构筑规则（training-plan 05）。返回在这家店里依次做的动作
+
+
+def b0(obs, env):
+    """不购物：进店就走。"""
+    return [("leave_shop",)]
+
+
+PLANET_HAND = {p["key"]: p["config"]["hand_type"] for p in table("planets")}
+
+
+def b1(obs, env):
+    """明牌星球：有打得最多的牌型对应的星球，就即买即用一张，再离店。"""
+    played, legal = obs["times_played"], env.legal_actions()
+    main = max(HANDS, key=lambda h: played[h])  # 并列取 HANDS（即 handlist）靠前的
+    fits = [
+        (cost, i) for i, (item, cost) in enumerate(obs["shop"])
+        if played[main] and PLANET_HAND.get(item) == main and ("buy_and_use", i) in legal
+    ]  # fmt: skip
+    return [("buy_and_use", i) for _, i in sorted(fits)[:1]] + [("leave_shop",)]
+
+
+# 实测每种牌型升一级对过第二底注的帮助，从大到小。c_black_hole 给所有牌型各升一级
+_VALUE = ("c_black_hole", "Flush", "Pair", "Two Pair", "Straight", "Full House", "Three of a Kind", "High Card")
+_WORTH = 6  # 三条、高牌的明牌星球不值得花钱，天体包里没有更好的才拿
+
+
+def by_value(obs, env):
+    """按价值买星球：先买明牌的同花星球，再开买得起的天体包，再买别的明牌星球，最后离店。一次返回一步。"""
+    rank = lambda item: _VALUE.index(h) if (h := PLANET_HAND.get(item, item)) in _VALUE else 99
+    if obs["phase"] == "planet_pack":
+        return [("pick", min(range(len(obs["pack"])), key=lambda i: rank(obs["pack"][i])), None)]
+    legal = env.legal_actions()
+    planets = sorted((rank(item), i) for i, (item, _) in enumerate(obs["shop"]) if ("buy_and_use", i) in legal and rank(item) < _WORTH)
+    packs = [("open_pack", i) for i, (pack, _) in enumerate(obs["shop_packs"]) if "celestial" in pack and ("open_pack", i) in legal]
+    if packs and not (planets and planets[0][0] <= 1):
+        return packs[:1]
+    return [("buy_and_use", planets[0][1])] if planets else [("leave_shop",)]
+
+
+BUILDS = {"b0": b0, "b1": b1, "value": by_value}
+
+# ---------------------------------------------------------------- 一局
+
+
+class Game:
+    """停在下一个出牌决策前；build=None 时也停在商店和拆包的决策前。obs 为 None 表示任务或整局已经结束。"""
+
+    def __init__(self, env, build=b0, watch=None):
+        self.env, self.build, self.watch = env, build, watch
+        self.log = []  # 从这个 env 的起点开始执行过的动作
+        self._advance()
+
+    def _do(self, action):
+        self.log.append(action)
+        return self.env.step(action)[2]
+
+    def _advance(self):
+        while (obs := self.env.observe())["phase"] != "hand":
+            if obs["phase"] in ("won", "lost"):
+                obs = None
+                break
+            if obs["phase"] == "blind_select":
+                if self.watch:
+                    self.watch(self, obs)
+                self._do(("play_blind",))
+            elif self.build is None:
+                break
+            else:  # 商店和拆包
+                for a in self.build(obs, self.env):
+                    self._do(a)
+        self.obs = obs
+
+    def shop(self, action):
+        """商店网络选的一步。"""
+        self._do(action)
+        self._advance()
+
+    def play(self, task, kind, sub):
+        """kind：0 出牌、1 弃牌；sub 是 MASKS 的下标。返回（奖励，任务是否结束，是否打过当前盲注）。"""
+        events = self._do(("discard" if kind else "play", MASKS[sub]))
+        reward, over, cleared = settle(task, self.obs, events)
+        if over:
+            self.obs = None
+        else:
+            self._advance()  # 选盲当步就输的话 obs 也是 None，失败归入这一步
+        return reward, self.obs is None, cleared
+
+
+def play_all(games, choose, task="ante", shop=None):
+    """把一批对局打到任务结束。choose(观察列表) → (kinds, subs)；shop(观察列表, 环境列表) → 商店动作，只在 build=None 时用到。
+    逐局产出每次出牌弃牌的 (局号, 执行前观察, kind, sub, cleared)。"""
+    live = [i for i, g in enumerate(games) if g.obs]
+    while live:
+        visits = [i for i in live if games[i].obs["phase"] != "hand"]
+        hands = [i for i in live if games[i].obs["phase"] == "hand"]
+        if visits:
+            for i, a in zip(visits, shop([games[i].obs for i in visits], [games[i].env for i in visits])):
+                games[i].shop(a)
+        kinds, subs = choose([games[i].obs for i in hands]) if hands else ((), ())
+        for i, k, s in zip(hands, kinds, subs):
+            before = games[i].obs
+            _, _, cleared = games[i].play(task, k, s)
+            yield i, before, k, s, cleared
+        live = [i for i in live if games[i].obs]
+
+
+# ---------------------------------------------------------------- 练习入口（training-plan 06）
+
+
+class Anchor(NamedTuple):
+    root: int
+    slot: str  # 入口名：第一底注是 Big、Boss，第二底注是 Small2、Big2、Boss2
+    offset: int  # 动作前缀的长度，停在开打这个盲注之前
+    env: Env
+
+
+def entry_name(obs):
+    return obs["next_blind"] + (str(obs["ante"]) if obs["ante"] > 1 else "")
+
+
+def build_anchors(roots, choose, path=None, build=b0, task="ante"):
+    """用固定策略和固定商店走 Train 根，到达即存，不看之后的胜负。
+
+    存在选盲界面：恢复时先重抽未知的未来再发牌，得到的首手和自然到达时同分布，又不会反复练同一手牌。
+    """
+    anchors, rows, games = [], [], []
+
+    def start(root):
+        row = {"root": root, "entries": []}
+
+        def watch(game, obs):
+            name = entry_name(obs)
+            if name == "Small":  # skip_tags 也记下：E20c 要从这里找投资标签的入口
+                row.update(boss=obs["blinds"][2], skip_tags=obs["skip_tags"])
+            else:
+                row["entries"].append([name, len(game.log)])
+                anchors.append(Anchor(root, name, len(game.log), game.env.clone()))
+
+        game = Game(Env(root), build, watch)
+        row["prefix"] = game.log
+        return row, game
+
+    for root in roots:
+        row, game = start(root)
+        rows.append(row)
+        games.append(game)
+    for _ in play_all(games, choose, task):
+        pass
+    if path:
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return anchors
+
+
+class Launcher:
+    """开新局。mixed 时按启动局数轮流用 cycle 里的入口，默认是新局、大盲、新局、Boss，即 50% / 25% / 25%。"""
+
+    def __init__(self, init, anchors=(), build=b0, cycle=("new", "Big", "new", "Boss")):
+        self.init, self.build, self.cycle = init, build, cycle
+        self.count = dict.fromkeys(("new", *cycle), 0)
+        self.pool = {s: [a for a in anchors if a.slot == s] for s in self.count if s != "new"}
+        for pool in self.pool.values():
+            np.random.default_rng(init).shuffle(pool)
+
+    def __call__(self, mixed):
+        total = sum(self.count.values())
+        entry = self.cycle[total % len(self.cycle)] if mixed else "new"
+        i = self.count[entry]
+        self.count[entry] += 1
+        if entry == "new":
+            return entry, Game(Env(train_root(self.init, i)), self.build)
+        env = self.pool[entry][i % len(self.pool[entry])].env.clone()
+        env.resample_hidden(branch_seed(self.init, total))
+        return entry, Game(env, self.build)

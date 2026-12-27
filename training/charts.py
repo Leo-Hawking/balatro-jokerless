@@ -32,7 +32,8 @@ svg text{fill:var(--soft);font-size:13px}svg text.v{fill:var(--ink);font-weight:
 .wide{overflow-x:auto;margin:14px 0}
 table{border-collapse:collapse;font-size:14px;line-height:1.5;width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--grid);vertical-align:top}
-th{color:var(--soft);font-weight:600;white-space:nowrap}th:first-child,td:first-child{text-align:left}.text td,.text th{text-align:left}.wide:not(.text) td{white-space:nowrap}
+th{color:var(--soft);font-weight:600;white-space:nowrap}th:first-child,td:first-child{text-align:left}.text td,.text th{text-align:left}.text td:first-child{min-width:8.5em}@media (max-width:700px){.text td:not(:first-child){min-width:12em}}.wide:not(.text) td{white-space:nowrap}
+.toc{columns:2;column-gap:32px;padding:14px 18px 14px 38px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}.toc li{margin:2px 0;break-inside:avoid}.toc a{color:var(--ink);text-decoration-color:var(--axis)}@media (max-width:600px){.toc{columns:1}}
 details{margin:10px 0}summary{cursor:pointer;color:var(--soft);font-size:14px}
 code{font:13px/1.6 ui-monospace,Consolas,Menlo,monospace;background:var(--wash);padding:1px 5px;border-radius:4px}pre{background:var(--wash);padding:12px 14px;border-radius:8px;overflow-x:auto}pre code{background:none;padding:0}
 #tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:8px;padding:8px 11px;font-size:13px;line-height:1.6;box-shadow:0 4px 16px rgba(0,0,0,.16);opacity:0;z-index:9;max-width:320px}
@@ -129,6 +130,22 @@ def dots(rows, low, high, tick, fmt, label, left=190, width=860, step=40, mark=N
     return _svg(width, h + head, "".join(out), label)
 
 
+def twin(rows, spans, rates, heads, fmt, label, left=80, width=860, step=27):
+    """两栏共用一列名字：左栏是带区间的点，右栏是比例的横条。rows: (名字, 值, 下限, 上限, 比例, 颜色, 提示行)；spans、rates 是两栏的刻度。"""
+    mid, top, h = 480, 26, step * len(rows)
+    x = lambda v: left + 10 + (v - spans[0]) / (spans[-1] - spans[0]) * (mid - left - 60)
+    z = lambda v: mid + v / rates[-1] * (width - mid - 50)
+    out = [f'<text x="{x(spans[0]):.1f}" y="12">{escape(heads[0])}</text><text x="{mid}" y="12">{escape(heads[1])}</text>']
+    for at, ticks, write in ((x, spans, fmt[0]), (z, rates, fmt[1])):
+        out += [f'<line x1="{at(t):.1f}" x2="{at(t):.1f}" y1="{top}" y2="{top + h}" stroke="var({"--grid" if t else "--axis"})"/><text x="{at(t):.1f}" y="{top + h + 18}" text-anchor="middle">{write(t)}</text>' for t in ticks]
+    for i, (name, v, low, high, rate, color, tip) in enumerate(rows):
+        y = top + step * (i + 0.5)
+        out.append(_hot([name, *tip], f'<rect class="hit" x="0" y="{y - step / 2}" width="{width}" height="{step}"/><text class="n" x="{left - 4}" y="{y + 5}" text-anchor="end">{escape(name)}</text>'
+                        f'<line x1="{x(low):.1f}" x2="{x(high):.1f}" y1="{y}" y2="{y}" stroke="var({color})" stroke-width="2" stroke-linecap="round"/><circle class="mark" cx="{x(v):.1f}" cy="{y}" r="5" fill="var({color})" stroke="var(--card)" stroke-width="2"/>'
+                        f'{_bar(mid, y - 8, max(z(rate) - mid, 1), 16, color)}<text class="v" x="{z(rate) + 8:.1f}" y="{y + 5}">{fmt[1](rate)}</text>'))  # fmt: skip
+    return _svg(width, top + h + 24, "".join(out), label)
+
+
 def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=860, height=320, mark=None, note=""):
     """折线图。series: [(名字, 值, 颜色)]，悬停时一次列出全部系列。tick、xtick 是纵轴和横轴的刻度。mark: (值, 名字) 画一条参考虚线。"""
     right, bottom = 110, 44
@@ -154,7 +171,7 @@ def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=8
 
 
 def columns(groups, series, top, tick, fmt, label, left=44, width=860, height=300, unit=""):
-    """分组柱状图。groups: 横轴名字；series: [(名字, 值, 颜色)]。"""
+    """分组柱状图。groups: 横轴名字；series: [(名字, 值, 颜色)]，没有的值写 None，那根柱子空着。"""
     bottom, y = 30, lambda v: 22 + (top - v) / top * (height - 30 - 22)
     slot, thick = (width - left) / len(groups), 24
     out = [f'<line x1="{left}" x2="{width}" y1="{y(t):.1f}" y2="{y(t):.1f}" stroke="var({"--grid" if t else "--axis"})"/><text x="{left - 8}" y="{y(t) + 4:.1f}" text-anchor="end">{fmt(t)}</text>' for t in tick]
@@ -162,9 +179,24 @@ def columns(groups, series, top, tick, fmt, label, left=44, width=860, height=30
     for i, group in enumerate(groups):
         mid, inner = left + slot * (i + 0.5), ""
         for j, (_, v, color) in enumerate(series):
+            if v[i] is None:
+                continue
             a, h = mid + (j - len(series) / 2) * (thick + 2) + 1, y(0) - y(v[i])
-            r = min(4, h)
-            inner += f'<path class="mark" fill="var({color})" d="M{a:.1f},{y(0):.1f}v-{h - r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},-{r:.1f}h{thick - 2 * r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},{r:.1f}v{h - r:.1f}z"/><text class="v" x="{a + thick / 2:.1f}" y="{y(v[i]) - 6:.1f}" text-anchor="middle">{fmt(v[i])}</text>'
-        out.append(_hot([group, *([fmt(v[i]), name, color] for name, v, color in series)], f'<rect class="hit" x="{mid - slot / 2:.1f}" y="0" width="{slot:.1f}" height="{height - bottom}"/>{inner}'))
+            r, text = min(4, h), fmt(v[i])
+            aside = max(0, (9.5 * len(text) - thick) / 2) * ((j == len(series) - 1) - (j == 0))  # 数字比柱子宽时往外让，免得和旁边的数字叠在一起
+            inner += f'<path class="mark" fill="var({color})" d="M{a:.1f},{y(0):.1f}v-{h - r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},-{r:.1f}h{thick - 2 * r:.1f}a{r:.1f},{r:.1f} 0 0 1 {r:.1f},{r:.1f}v{h - r:.1f}z"/><text class="v" x="{a + thick / 2 + aside:.1f}" y="{y(v[i]) - 6:.1f}" text-anchor="middle">{text}</text>'
+        out.append(_hot([group, *([fmt(v[i]), name, color] for name, v, color in series if v[i] is not None)], f'<rect class="hit" x="{mid - slot / 2:.1f}" y="0" width="{slot:.1f}" height="{height - bottom}"/>{inner}'))
         out.append(f'<text class="n" x="{mid:.1f}" y="{height - 8}" text-anchor="middle">{escape(group)}</text>')
+    return _svg(width, height, "".join(out), label)
+
+
+def diagram(boxes, arrows, notes, height, label, width=860):
+    """方框和箭头。boxes: (x, y, 宽, 高, 标题, 各行说明, 颜色)，颜色只用在左边的竖条上；arrows: (起点, 途经…, 终点)，每个点是 (x, y)，箭头画在终点；notes: (x, y, 箭头旁边的字)。"""
+    out = ['<defs><marker id="tip-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--soft)"/></marker></defs>']
+    for points in arrows:
+        out.append(f'<polyline points="{" ".join(f"{x},{y}" for x, y in points)}" fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#tip-end)"/>')
+    out += [f'<text x="{x}" y="{y}">{escape(text)}</text>' for x, y, text in notes]
+    for x, y, w, h, title, rows, color in boxes:
+        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="var(--wash)" stroke="var(--line)"/><path d="M{x + 3},{y + 10}v{h - 20}" stroke="var({color})" stroke-width="3" stroke-linecap="round"/>')
+        out.append(f'<text class="v" x="{x + 14}" y="{y + 22}">{escape(title)}</text>' + "".join(f'<text x="{x + 14}" y="{y + 42 + 18 * i}">{escape(r)}</text>' for i, r in enumerate(rows)))
     return _svg(width, height, "".join(out), label)

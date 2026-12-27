@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>六局回放</title>
+<style>
+:root{color-scheme:dark;--page:#10201c;--felt:#1b3a33;--panel:#172b26;--line:rgba(255,255,255,.10);--ink:#edf3f0;--soft:#a3b8b0;--face:#f8f4ea;--pick:#ffd166;--money:#f3b93d;--good:#4fc38a;--w:min(82px,calc((100vw - 104px)/8))}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.07)}
+button:focus-visible,#line:focus-within,summary:focus-visible{outline:2px solid var(--pick);outline-offset:2px}
+.all{max-width:1240px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:22px;margin:0}h2{font-size:14px;color:var(--soft);font-weight:600;margin:0 0 8px}
+.about{color:var(--soft);margin:2px 0 12px}
+#games{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+#games button{text-align:left;padding:8px 10px;line-height:1.35;background:var(--panel)}
+#games button b{display:block;font-weight:600}#games button span{color:var(--soft);font-size:13px}
+#games button[aria-selected=true]{border-color:var(--pick);background:#24423a}
+#who{color:var(--soft);font-size:14px;margin:10px 2px 12px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:14px;align-items:start}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+#table{background:radial-gradient(120% 90% at 50% 0,#235046,var(--felt) 70%);border:1px solid var(--line);border-radius:14px;padding:14px 16px 18px;min-height:470px;display:flex;flex-direction:column;gap:12px}
+.head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.head b{font-size:19px}.head .boss{color:#ffb4ae}
+.stat{display:flex;gap:8px;margin-left:auto}
+.stat span{background:rgba(0,0,0,.25);border-radius:7px;padding:2px 10px;white-space:nowrap}.stat i{font-style:normal;font-weight:700;margin-left:5px}
+.goal{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-size:14px}
+.goal div{height:12px;border-radius:6px;background:rgba(0,0,0,.32);overflow:hidden;position:relative}
+.goal div i{position:absolute;inset:0 auto 0 0;background:var(--good);border-radius:6px}
+.goal div i.new{background:var(--pick)}
+.say{min-height:62px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;align-content:center;font-size:20px;font-weight:600}
+.say small{font-size:14px;font-weight:400;color:var(--soft);flex-basis:100%}
+.calc{font-size:17px}.calc em{font-style:normal;border-radius:6px;padding:1px 9px;color:#fff;margin:0 3px}.calc .a{background:#2f6fb3}.calc .b{background:#c0423b}
+.won{color:var(--good)}.lost{color:#ff8d86}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.zone{font-size:13px;color:var(--soft);margin-bottom:4px}
+.card{--k:var(--w);position:relative;width:var(--k);height:calc(var(--k)*1.38);border-radius:calc(var(--k)*.1);background:var(--face);color:#28324f;box-shadow:0 2px 5px rgba(0,0,0,.4);user-select:none;overflow:hidden;flex:none}
+.card .r{position:absolute;left:8%;top:3%;font-size:calc(var(--k)*.3);font-weight:700;line-height:1.05}
+.card .u{position:absolute;left:0;right:0;top:29%;text-align:center;font-size:calc(var(--k)*.46);line-height:1}
+.card.h{color:#cf2f3a}.card.c{color:#18784f}.card.d{color:#cf6f10}
+.card .e{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:max(9px,calc(var(--k)*.155));line-height:1.55;font-weight:600;color:#fff;background:#6d7787;white-space:nowrap}
+.card .v{position:absolute;right:0;top:0;font-size:max(9px,calc(var(--k)*.14));line-height:1.5;padding:0 5%;border-bottom-left-radius:6px;color:#fff;font-weight:600;white-space:nowrap}
+.card .l{position:absolute;right:5%;top:54%;width:calc(var(--k)*.27);height:calc(var(--k)*.27);border-radius:50%;color:#fff;font-size:calc(var(--k)*.16);display:grid;place-items:center;font-weight:700;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.m_glass .e{background:#3f8aa3}.m_steel .e{background:#5b6671}.m_mult .e{background:#c0423b}.m_bonus .e{background:#2f6fb3}.m_lucky .e{background:#8f6b0c}.m_gold .e{background:#9a730e}.m_wild .e{background:#7a4fb0}.m_stone .e{background:#6b6258}
+.card.m_glass{background:linear-gradient(140deg,#e3f3f8,#cfe8f0 60%,#f3fbfd)}.card.m_steel{background:linear-gradient(140deg,#dfe4e9,#c3ccd4 55%,#e9edf0)}.card.m_gold{background:linear-gradient(140deg,#fbeec1,#f0d479)}
+.foil .v{background:#3565b8}.holo .v{background:#b03a72}.polychrome .v{background:linear-gradient(90deg,#b93434,#9a660b,#2a7f45,#2f6fb3,#7d3fae)}
+.card.foil{box-shadow:0 0 0 2px #6f9be0,0 2px 5px rgba(0,0,0,.4)}.card.holo{box-shadow:0 0 0 2px #e07aa9,0 2px 5px rgba(0,0,0,.4)}.card.polychrome{box-shadow:0 0 0 2px #d9a441,0 2px 5px rgba(0,0,0,.4)}
+.Blue .l{background:#2f6fd0}.Red .l{background:#c8372f}.Gold .l{background:#a87a0f}.Purple .l{background:#8445b8}
+.card.off{filter:grayscale(.85) brightness(.72)}.card.off:after{content:"失效";position:absolute;inset:auto 0 24%;text-align:center;background:rgba(30,30,30,.85);color:#fff;font-size:max(9px,calc(var(--k)*.17))}
+.card.back{background:repeating-linear-gradient(45deg,#33506f 0 6px,#2a4460 6px 12px);color:#dbe6f2;display:grid;place-items:center;font-size:calc(var(--k)*.4)}
+.up{transform:translateY(-14px);box-shadow:0 0 0 3px var(--pick),0 8px 14px rgba(0,0,0,.45)!important}
+.thing.up{transform:translateY(-6px)}
+.slot{position:relative}
+.tag{position:absolute;left:0;right:0;bottom:-6px;text-align:center;font-size:12px;font-weight:700;color:var(--pick);line-height:1.3}
+.hand{padding-top:16px;min-height:calc(var(--w)*1.38 + 26px)}
+.mini{--w:30px;display:inline-flex;gap:3px;vertical-align:middle}
+.mini .card{border-radius:4px;box-shadow:none;height:36px;width:30px}.mini .card .r{font-size:14px;left:0;right:0;text-align:center;top:1px}.mini .card .u{font-size:14px;top:18px}.mini .e,.mini .v,.mini .l{display:none!important}
+.mini .card.sp:before{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:#8b5cc4}
+.thing{position:relative;width:118px;min-height:104px;border-radius:10px;padding:9px 10px;background:#2b2442;border:1px solid var(--line);font-size:13px;line-height:1.45}
+.thing b{display:block;font-size:15px}.thing small{color:#cfd7e6;display:block}.thing u{position:absolute;right:8px;bottom:6px;text-decoration:none;color:var(--money);font-weight:700}
+.planet{background:#17405a}.tarot,.arcana{background:#432a5e}.ghost,.spectral{background:#28396e}.celestial{background:#144a66}.standard{background:#6a3230}.ticket{background:#54430f;opacity:.6}.buffoon{background:#444;opacity:.6}
+.held .thing{min-height:62px;width:150px}
+.right{display:grid;gap:12px}
+.far{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:end}.far>b{font-size:34px;line-height:1}.far>b small{display:block;font-size:12px;color:var(--soft);font-weight:400;margin-top:6px;line-height:1.3}
+.cols8{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;height:74px;align-items:end;text-align:center;font-size:11px;color:var(--soft)}
+.cols8 div{display:flex;flex-direction:column;justify-content:flex-end;height:100%}.cols8 i{display:block;background:var(--good);border-radius:3px 3px 0 0;min-height:1px}.cols8 .past i{background:#41685c}
+.kinds{display:flex;height:26px;border-radius:7px;overflow:hidden;margin-bottom:10px;font-size:12px;font-weight:600}.kinds span{display:grid;place-items:center;overflow:hidden;white-space:nowrap;color:#fff;min-width:0}
+.k0{background:#2f6fb3}.k1{background:#a34a3c}.k2,.k3{background:#6f45a3}
+.way{display:grid;grid-template-columns:52px 1fr;gap:3px 10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.way .p{font-weight:700;text-align:right}.way.best .p{color:var(--pick)}.way small{color:var(--soft)}.way .bar{grid-column:1/3;height:4px;border-radius:2px;background:rgba(0,0,0,.3)}.way .bar i{display:block;height:100%;border-radius:2px;background:#6b8f84}.way.best .bar i{background:var(--pick)}
+.lv{display:flex;flex-wrap:wrap;gap:6px}.lv span{background:rgba(0,0,0,.25);border-radius:7px;padding:2px 9px;font-size:13px}.lv b{color:var(--pick)}
+table.deck{border-collapse:collapse;width:100%;font-size:12px;text-align:center;table-layout:fixed}.deck th{color:var(--soft);font-weight:400;padding:1px 0}.deck td{padding:2px 0;border:1px solid rgba(255,255,255,.05)}
+.deck .n0{color:transparent}.deck .n1{background:rgba(255,255,255,.06)}.deck .n2{background:rgba(79,195,138,.35)}.deck .n3{background:rgba(79,195,138,.62);font-weight:700}
+.deck .s{box-shadow:inset 0 -3px 0 #b98be8}
+.strong{font-size:13px;margin:8px 0 0;color:var(--soft)}.strong b{color:var(--ink);font-weight:600}
+#bar{position:sticky;bottom:0;margin-top:14px;padding:10px 16px 12px;z-index:5;box-shadow:0 -8px 20px rgba(0,0,0,.35)}
+.key{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0 0 6px;font-size:12px;color:var(--soft)}.key span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-1px}
+#line{position:relative;border-radius:4px}#line svg{display:block;width:100%;height:74px}
+#line input{position:absolute;inset:0;width:100%;height:74px;opacity:0;cursor:pointer;margin:0}
+#line span{position:absolute;bottom:-3px;font-size:11px;color:var(--soft);pointer-events:none;padding-left:3px;white-space:nowrap}
+.keys{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.keys button{padding:5px 13px;min-height:36px}.keys .go{background:var(--pick);color:#2b2205;border-color:var(--pick);font-weight:700;min-width:96px}
+.keys .go:hover{background:#ffdd8a}
+.speed{display:flex}.speed button{border-radius:0;margin-left:-1px}.speed button:first-child{border-radius:8px 0 0 8px}.speed button:last-child{border-radius:0 8px 8px 0}.speed [aria-pressed=true]{background:#35594f}
+#at{color:var(--soft);margin-left:auto;font-size:14px}
+.turns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;font-size:14px;color:var(--soft)}.turns button{padding:3px 11px;font-size:13px;color:var(--ink);text-align:left}
+details{margin-top:14px}summary{cursor:pointer;color:var(--soft)}
+.log h3{font-size:14px;margin:12px 0 2px}.log a{display:block;padding:2px 8px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:14px;cursor:pointer}.log a:hover{background:rgba(255,255,255,.07)}.log a.now{background:#35594f}.log small{color:var(--soft)}
+@media (prefers-reduced-motion:no-preference){.card,.thing{transition:transform .22s,box-shadow .22s}.goal div i,.cols8 i{transition:width .35s,height .3s}}
+@media (max-width:980px){.cols{grid-template-columns:1fr}#games{grid-template-columns:repeat(3,1fr)}#table{min-height:0}.stat{margin-left:0}}
+@media (max-width:560px){#games{grid-template-columns:repeat(2,1fr)}.thing,.held .thing{width:calc(50% - 4px)}.row{gap:5px}.say{font-size:17px}.key,#backs,#nexts,#at,.speed button:first-child{display:none}#line svg,#line input{height:46px}#bar{padding:8px 12px}.keys{gap:6px;flex-wrap:nowrap}.keys button{padding:5px 9px}.keys .go{min-width:64px}.speed button:nth-child(2){border-radius:8px 0 0 8px}}
+</style></head>
+<body><div class="all">
+<h1>六局回放</h1>
+<p class="about" id="about"></p>
+<div id="games" role="tablist" aria-label="选一局"></div>
+<p id="who"></p>
+<div class="cols">
+ <section id="table" aria-label="牌桌"></section>
+ <aside class="right">
+  <div class="box" id="mind"></div>
+  <div class="box"><h2>牌型等级</h2><div class="lv" id="levels"></div></div>
+  <div class="box"><h2 id="decktitle">牌组</h2><div id="deck"></div></div>
+ </aside>
+</div>
+<div class="box" id="bar">
+ <p class="key"><span style="--c:#4fc38a">绿线：它估计这局能过几个底注，每局按自己的高低放大</span><span style="--c:rgba(243,185,61,.6)">黄底：商店</span><span style="--c:rgba(238,93,85,.75)">红底：Boss</span></p>
+ <div id="line"></div>
+ <div class="keys">
+  <button class="go" id="go">播放</button>
+  <button id="back" title="左方向键">上一步</button><button id="next" title="右方向键">下一步</button>
+  <button id="backs" title="Shift + 左方向键">上一段</button><button id="nexts" title="Shift + 右方向键">下一段</button>
+  <span class="speed" id="speed" role="group" aria-label="播放速度"></span>
+  <span id="at"></span>
+ </div>
+</div>
+<div class="turns" id="turns"></div>
+<details><summary>整局流水，点哪一步就跳到哪一步</summary><div class="log" id="log"></div></details>
+</div>
+<script>
+const D=/*DATA*/null;
+const $=id=>document.getElementById(id),SUIT={Spades:["♠","s"],Hearts:["♥","h"],Clubs:["♣","c"],Diamonds:["♦","d"]},ORDER=["Spades","Hearts","Clubs","Diamonds"];
+const RANK=r=>({11:"J",12:"Q",13:"K",14:"A"})[r]||r;
+const ENH={m_glass:"玻璃 ×2",m_steel:"钢铁 ×1.5",m_mult:"加倍率 +4",m_bonus:"加筹码 +30",m_lucky:"幸运",m_wild:"万能",m_gold:"黄金",m_stone:"石头 +50"};
+const EDI={foil:"闪箔 +50",holo:"镭射 +10",polychrome:"多彩 ×1.5"},SEAL={Blue:"蓝",Red:"红",Gold:"金",Purple:"紫"};
+const KIND=["出牌","弃牌","用塔罗牌","用塔罗牌"],pct=p=>p>=.995?"100%":p<.01?"<1%":Math.round(p*100)+"%",num=x=>Math.round(x).toLocaleString("en-US");
+let g=0,s=0,shown=true,timer=0,speed=1,points=[];
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+const button=(html,click)=>{const b=document.createElement("button");b.innerHTML=html;b.onclick=click;return b};
+
+function name(id){if(id<0)return"暗牌";const [suit,rank,enh,edi,seal,,off]=D.cards[id];
+ return (enh=="m_stone"?"":RANK(rank)+SUIT[suit][0])+[enh&&ENH[enh].split(" ")[0],edi&&EDI[edi].split(" ")[0],seal&&SEAL[seal]+"封"].filter(Boolean).map(x=>" "+x).join("")+(off?"（失效）":"")}
+function card(id,extra=""){
+ if(id<0)return `<div class="card back ${extra}" title="暗牌">?</div>`;
+ const [suit,rank,enh,edi,seal,,off]=D.cards[id],[mark,c]=SUIT[suit];
+ return `<div class="card ${c} ${enh||""} ${edi||""} ${seal||""} ${off?"off":""} ${enh||edi||seal?"sp":""} ${extra}" title="${esc(name(id))}">`+
+  (enh=="m_stone"?"":`<span class="r">${RANK(rank)}</span><span class="u">${mark}</span>`)+(enh?`<span class="e">${ENH[enh]}</span>`:"")+(edi?`<span class="v">${EDI[edi]}</span>`:"")+(seal?`<span class="l">${SEAL[seal]}</span>`:"")+"</div>"}
+const mini=ids=>`<span class="mini">${ids.map(i=>card(i)).join("")}</span>`;
+function thing(key,price,cls=""){
+ if(typeof key=="number")return card(key,cls);
+ const [kind,title,what]=D.items[key];
+ return `<div class="thing ${kind} ${cls}"><b>${esc(title)}</b><small>${esc(what)}</small>${price!=null?`<u>${price} 元</u>`:""}</div>`}
+const label=key=>typeof key=="number"?name(key):D.items[key][1];
+
+const G=()=>D.games[g],step=()=>G().steps[s],scene=(k=s)=>G().scenes.findLast(x=>x.at<=k);
+const far=x=>x.mind?x.mind.see.reduce((a,b)=>a+b,0):null;
+const used=x=>x.k=="use"?x.held[x.do[0]][0]:x.k=="pick"?x.pack[x.do[0]]:""; // 用掉或者从包里拿的是什么
+function targets(x){
+ const on=(x.aim||[]).map(i=>name(x.hand[i]));
+ return !on.length?"":used(x)=="c_death"?`，把 ${on[0]} 变成 ${on[1]}`:`，用在 ${on.join("、")} 上`}
+function say(i){
+ const x=G().steps[i],k=x.do[0];
+ switch(x.k){
+  case"play_blind":return `开打，目标 ${num(scene(i).target||0)} 分`;
+  case"play":return `出 ${x.sel.length} 张：${x.score?x.score[0]:"没有得分"}`;
+  case"discard":return `弃 ${x.sel.length} 张`;
+  case"use":return `用掉 ${label(x.held[k][0])}${targets(x)}`;
+  case"sell":return `卖掉 ${label(x.held[k][0])}`;
+  case"buy_and_use":return `花 ${x.shop[k][1]} 元买 ${label(x.shop[k][0])}，马上用掉`;
+  case"buy_card":return `花 ${x.shop[k][1]} 元买 ${label(x.shop[k][0])}，先留着`;
+  case"open_pack":return `花 ${x.packs[k][1]} 元打开${label(x.packs[k][0])}`;
+  case"pick":return `拿 ${label(x.pack[k])}${targets(x)}`;
+  case"skip_pack":return"剩下的都不要";
+  case"reroll":return `花 ${x.roll} 元刷新货架`;
+  case"leave_shop":return `带着 ${x.m} 元离开商店`}
+ return x.k}
+function ends(x){
+ if(x.won==null)return"";
+ if(!x.won)return `<span class="lost">没过，差 ${num(x.t-x.c-(x.score?x.score[3]:0))} 分，这局结束</span>`;
+ return `<span class="won">${s==G().steps.length-1?"过了第 8 底注，通关":"过关"}</span>`}
+
+function drawTable(){
+ const x=step(),c=scene(),on=(zone,i)=>shown&&zone==({buy_and_use:"shop",buy_card:"shop",open_pack:"packs",pick:"pack",use:"held",sell:"held"})[x.k]&&x.do[0]==i?"up":"";
+ let h=`<div class="head"><b>${c.name}</b>${c.boss?`<span class="boss">${esc(c.boss[0])}：${esc(c.boss[1])}</span>`:""}<div class="stat">${c.kind=="fight"?`<span>出牌<i>${x.h}</i></span><span>弃牌<i>${x.d}</i></span>`:""}<span>钱<i style="color:var(--money)">${x.m} 元</i></span></div></div>`;
+ if(c.kind=="fight"){
+  const goal=c.target||1,gain=shown&&x.score?x.score[3]:0,a=Math.min(1,x.c/goal),b=Math.min(1,(x.c+gain)/goal);
+  h+=`<div class="goal"><span>${num(x.c+gain)}</span><div><i class="new" style="width:${b*100}%"></i><i style="width:${a*100}%"></i></div><span>目标 ${num(goal)}</span></div>`}
+ const calc=x.score?`<span class="calc"><em class="a">${num(x.score[1])}</em>×<em class="b">${+x.score[2].toFixed(1)}</em>= ${num(x.score[3])} 分</span>`:"";
+ h+=`<div class="say">${shown?`<span>${esc(say(s))}</span>${calc}${ends(x)}<small>${[x.auto,...x.note].filter(Boolean).map(esc).join("；")}</small>`:`<span style="color:var(--soft)">……</span>`}</div>`;
+ if(c.kind=="shop"&&!x.pack)h+=`<div><div class="zone">货架，刷新一次 ${x.roll} 元</div><div class="row">${x.shop.map((t,i)=>thing(t[0],t[1],on("shop",i))).join("")||'<span class="zone">空了</span>'}</div></div><div><div class="zone">卡包和优惠券（优惠券还没有开放给它）</div><div class="row">${x.packs.map((t,i)=>thing(t[0],t[1],on("packs",i))).join("")}${x.tickets.map(t=>thing(t[0],t[1])).join("")}</div></div>`;
+ if(x.pack)h+=`<div><div class="zone">卡包里有这些，还能拿 ${x.left} 张</div><div class="row hand">${x.pack.map((t,i)=>thing(t,null,on("pack",i))).join("")}</div></div>`;
+ if(x.hand.length){
+  const sel=x.sel||[],aim=x.aim||[],death=used(x)=="c_death";
+  h+=`<div><div class="zone">${x.pack?"拆包时发的手牌":"手牌"}</div><div class="row hand">${x.hand.map((id,i)=>{
+   const up=shown&&(sel.includes(i)||aim.includes(i)),tag=up&&aim.length?`<span class="tag">${death?(i==aim[0]?"改这张":"抄这张"):"用在这"}</span>`:"";
+   return `<div class="slot">${card(id,up?"up":"")}${tag}</div>`}).join("")}</div></div>`}
+ if(x.held.length)h+=`<div class="held"><div class="zone">手里的消耗牌</div><div class="row">${x.held.map((t,i)=>thing(t[0],null,on("held",i))).join("")}</div></div>`;
+ $("table").innerHTML=h}
+
+function drawMind(){
+ const all=G().steps,x=step();let k=s;while(k>0&&!all[k].mind)k--;
+ const m=(all[k].mind||all.find(y=>y.mind).mind),row=(best,p,what)=>`<div class="way ${best?"best":""}"><span class="p">${pct(p)}</span><span>${what}</span><span class="bar"><i style="width:${p*100}%"></i></span></div>`;
+ let h=`<h2>它在想什么</h2><div class="far"><b>${m.see.reduce((a,b)=>a+b,0).toFixed(1)}<small>估计这局<br>能过几个底注</small></b><div class="cols8">${m.see.map((p,i)=>{const past=i+1<x.ante;return `<div class="${past?"past":""}" title="打过第 ${i+1} 底注的机会">${past?"过了":pct(p)}<i style="height:${Math.max(1,p*44)}px"></i>${i+1}</div>`}).join("")}</div></div><div style="margin-top:14px">`;
+ if(!x.mind)h+=`<p style="color:var(--soft);margin:0">${x.k=="play_blind"?"每个盲注都打，从不跳过，这是写死的规则。":"这一步是写死的规则，不用它决定。"}</p>`;
+ else if(x.mind.kinds){
+  const p=x.mind.kinds,best=p.indexOf(Math.max(...p)),seen={};
+  h+=`<div class="kinds">${p.map((v,i)=>v>=.005?`<span class="k${i}" style="width:${v*100}%">${v>.16?KIND[i]+" "+pct(v):""}</span>`:"").join("")}</div>`;
+  const ways=x.mind.ways.map(w=>{const first=!seen[w.k];seen[w.k]=1;return [w,w.k==best&&first,w.p*p[w.k]]}).sort((a,b)=>b[1]-a[1]||b[2]-a[2]);
+  for(const [w,chosen,v] of ways){
+   h+=row(chosen,v,w.k<2?`${mini(w.sel.map(i=>x.hand[i]))} <small>${w.k?"弃掉":`${w.hand}，约 ${num(w.pts)} 分`}</small>`:`用${esc(label(w.item))} <small>${w.item=="c_death"?`把 ${name(x.hand[w.aim[0]])} 变成 ${name(x.hand[w.aim[1]])}`:"在 "+w.aim.map(i=>name(x.hand[i])).join("、")+" 上"}</small>`)}}
+ else{
+  const tell=([a,i])=>({buy_and_use:()=>`买 ${label(x.shop[i][0])}，马上用`,buy_card:()=>`买 ${label(x.shop[i][0])}，先留着`,open_pack:()=>`打开${label(x.packs[i][0])}`,reroll:()=>"刷新货架",leave_shop:()=>"离开商店",use:()=>`用掉 ${label(x.held[i][0])}`,sell:()=>`卖掉 ${label(x.held[i][0])}`,pick:()=>`拿 ${label(x.pack[i])}`,skip_pack:()=>"剩下的都不要"})[a]();
+  x.mind.ways.forEach((w,i)=>h+=row(!i,w.p,esc(tell(w.act))))}
+ $("mind").innerHTML=h+"</div>"}
+
+function drawDeck(){
+ const x=step(),all=[...x.hand,...x.un,...x.go],draw=x.un.length,count={},odd={},strong={},ranks=[2,3,4,5,6,7,8,9,10,11,12,13,14];
+ for(const i of all){if(i<0)continue;const [suit,rank,enh,edi,seal]=D.cards[i];
+  if(enh!="m_stone"){const k=suit+rank;count[k]=(count[k]||0)+1;if(enh||edi||seal)odd[k]=1}
+  if(enh||edi||seal){const n=name(i).replace("（失效）","");strong[n]=(strong[n]||0)+1}}
+ $("decktitle").textContent=`整副牌 ${all.length} 张，还没抽到 ${draw} 张`;
+ $("deck").innerHTML=`<table class="deck"><tr><th></th>${ranks.map(r=>`<th>${RANK(r)}</th>`).join("")}<th>共</th></tr>${ORDER.map(u=>`<tr><th>${SUIT[u][0]}</th>${ranks.map(r=>{const n=count[u+r]||0;return `<td class="n${Math.min(n,3)} ${odd[u+r]?"s":""}">${n}</td>`}).join("")}<th>${ranks.reduce((a,r)=>a+(count[u+r]||0),0)}</th></tr>`).join("")}</table>`+
+  `<p class="strong">${Object.keys(strong).length?"强化过的牌（表里带紫线）："+Object.entries(strong).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<b>${k}</b>${n>1?" ×"+n:""}`).join("、"):"还没有强化过的牌"}</p>`;
+ const lv=x.lv.map((v,i)=>[v,D.hands[i]]).filter(a=>a[0]>1).sort((a,b)=>b[0]-a[0]);
+ $("levels").innerHTML=lv.length?lv.map(([v,n])=>`<span>${n} <b>${v}</b> 级</span>`).join(""):"<span>都是 1 级</span>"}
+
+function drawLine(){
+ const {steps,scenes}=G(),n=steps.length,H=74,X=i=>i/(n-1)*1000,Y=v=>H-18-(v-low)/(high-low)*(H-26);
+ let last=null;points=steps.map(x=>last=far(x)??last);points=points.map(v=>v??points.find(p=>p!=null));
+ const low=Math.min(...points),high=Math.max(...points,low+1);
+ const band=scenes.map((c,i)=>{const a=X(c.at),b=X(scenes[i+1]?.at??n-1);return `<rect x="${a}" y="0" width="${Math.max(b-a,.5)}" height="${H-14}" fill="${c.kind=="shop"?"rgba(243,185,61,.13)":c.boss?"rgba(238,93,85,.20)":"rgba(255,255,255,.05)"}"/>`}).join("");
+ const first=scenes.filter((c,i)=>!i||scenes[i-1].ante!=c.ante);
+ $("line").innerHTML=`<svg viewBox="0 0 1000 ${H}" preserveAspectRatio="none" aria-hidden="true">${band}${first.map(c=>`<line x1="${X(c.at)}" x2="${X(c.at)}" y1="0" y2="${H-14}" stroke="rgba(255,255,255,.3)" vector-effect="non-scaling-stroke"/>`).join("")}<polyline points="${points.map((v,i)=>X(i)+","+Y(v)).join(" ")}" fill="none" stroke="#4fc38a" stroke-width="2" vector-effect="non-scaling-stroke"/><line id="here" y1="0" y2="${H-14}" stroke="#ffd166" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>${first.map((c,i)=>`<span style="left:${X(c.at)/10}%">${i?c.ante:"第 1 底注"}</span>`).join("")}<input id="seek" type="range" min="0" max="${n-1}" aria-label="跳到第几步">`;
+ $("seek").oninput=e=>{stop();go(+e.target.value)}}
+const jump=i=>{stop();go(i);scrollTo({top:0,behavior:"smooth"})};
+function drawTurns(){
+ const {steps,stage}=G(),end=steps.length-1; // 只比同一段里前后两次的估计：商店和出牌是两个网络，换段时的跳动不算
+ const d=steps.map((x,i)=>i==end?[Math.floor(stage/3)-points[i],i]:x.mind&&steps[i+1].mind&&scene(i)==scene(i+1)?[points[i+1]-points[i],i]:null).filter(Boolean),pick=(sign,n)=>d.filter(a=>a[0]*sign>.15).sort((a,b)=>sign*(b[0]-a[0])).slice(0,n);
+ $("turns").innerHTML="<span>转折点，这一步之后它的估计变化最大（也有补牌的运气）：</span>";
+ for(const [x,i] of [...pick(-1,4),...pick(1,3)])$("turns").append(button(`${scene(i).name.replace("商店，接下来打第","商店，去第")}，${esc(say(i))} <b class="${x<0?"lost":"won"}">${x>0?"+":"−"}${Math.abs(x).toFixed(1)}</b>`,()=>jump(i)))}
+function drawLog(){
+ const {steps,scenes}=G();
+ $("log").innerHTML=scenes.map((c,j)=>`<h3>${c.name}${c.boss?"（"+esc(c.boss[0])+"）":""}${c.target?"，目标 "+num(c.target):""}${c.won==null?"":c.won?` <span class="won">过关</span>`:` <span class="lost">没过</span>`}</h3>`+
+  steps.slice(c.at,scenes[j+1]?.at).map((x,k)=>`<a data-to="${c.at+k}">${esc(say(c.at+k))}${x.score?`，${num(x.score[3])} 分`:""} <small>${esc(x.note.join("；"))}</small></a>`).join("")).join("");
+ for(const a of $("log").querySelectorAll("a"))a.onclick=()=>jump(+a.dataset.to)}
+
+function draw(){
+ const n=G().steps.length,x=s/(n-1)*1000;drawTable();drawMind();drawDeck();
+ $("here").setAttribute("x1",x);$("here").setAttribute("x2",x);$("seek").value=s;$("at").textContent=`第 ${s+1} 步，共 ${n} 步`;
+ $("log").querySelector(".now")?.classList.remove("now");$("log").querySelector(`[data-to="${s}"]`)?.classList.add("now")}
+function go(i){s=Math.max(0,Math.min(G().steps.length-1,i));shown=true;draw()}
+function choose(i){
+ stop();g=i;s=0;shown=true;const x=G();
+ [...$("games").children].forEach((b,j)=>b.setAttribute("aria-selected",j==i));
+ $("who").textContent=`这一层有 ${num(x.of)} 局，随机抽中的是开局种子 ${x.root}，打过 ${x.stage} 个盲注。括号里是这一层的平均：${Object.entries(x.usual).map(([k,[a,b]])=>`${k} ${a} 次（${b}）`).join("，")}。`;
+ drawLine();drawTurns();drawLog();draw()}
+const wait=x=>({play:2300,discard:1700,pick:1900,use:1900,open_pack:1300,buy_and_use:1500,buy_card:1500})[x.k]||1100;
+function stop(){clearTimeout(timer);timer=0;$("go").textContent="播放";if(!shown){shown=true;draw()}}
+function tick(){ // 先看清手牌，再亮出它选的牌
+ if(!shown){shown=true;draw();timer=setTimeout(tick,wait(step())*.62/speed);return}
+ if(s>=G().steps.length-1){stop();return}
+ s++;shown=false;draw();timer=setTimeout(tick,wait(step())*.38/speed)}
+function toggle(){if(timer){stop();return}if(innerWidth<=980)$("table").scrollIntoView({behavior:"smooth"});if(s>=G().steps.length-1)s=0;$("go").textContent="暂停";timer=setTimeout(tick,250)}
+function hop(d){const c=G().scenes.map(x=>x.at);stop();go(d>0?c.find(a=>a>s)??G().steps.length-1:c.findLast(a=>a<s)??0)}
+$("go").onclick=toggle;$("back").onclick=()=>{stop();go(s-1)};$("next").onclick=()=>{stop();go(s+1)};$("backs").onclick=()=>hop(-1);$("nexts").onclick=()=>hop(1);
+for(const v of [.5,1,2,4]){const b=button(v+"×",()=>{speed=v;for(const o of $("speed").children)o.setAttribute("aria-pressed",o==b)});b.setAttribute("aria-pressed",v==1);$("speed").append(b)}
+addEventListener("keydown",e=>{const d=e.key=="ArrowRight"?1:e.key=="ArrowLeft"?-1:0;
+ if(e.key==" "&&!e.target.closest("button,summary")){e.preventDefault();toggle()}
+ else if(d){e.preventDefault();e.shiftKey?hop(d):(stop(),go(s+d))}});
+$("about").textContent=`先打 ${num(D.total)} 个训练时没见过的开局（平均过 ${D.mean} 个底注，通关 ${(D.won*100).toFixed(1)}%），按结局分成六层，每层随机抽一局。右边的百分数是网络给每种选择的分量：先选分量最大的那一类，再选那一类里最大的。空格键播放，左右方向键单步，按住 Shift 跳一段。`;
+D.games.forEach((x,i)=>{const b=button(`<b>${x.layer}</b><span>占 ${(x.share*100).toFixed(0)}%</span>`,()=>choose(i));b.setAttribute("role","tab");$("games").append(b)});
+const at=location.hash.match(/^#(\d+)-(\d+)$/);choose(at?at[1]-1:0);if(at)go(at[2]-1); // 网址后面加 #4-120，直接看第 4 局第 120 步
+</script></body></html>

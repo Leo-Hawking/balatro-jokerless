@@ -23,7 +23,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # 同一种子重�
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from . import splits  # noqa: E402
+from . import ROOT, splits  # noqa: E402
 from .baselines import rule  # noqa: E402
 from .encoding import DEVICE  # noqa: E402
 from .evaluate import greedy, run, summary  # noqa: E402
@@ -31,7 +31,6 @@ from .models import PlayNet  # noqa: E402
 from .ppo import Games, clock, collect, ratio_error, update  # noqa: E402
 from .runner import Launcher, build_anchors  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
 ROUTES = ("W", "F", "M")
 CHECKS = (25_000, 50_000, 100_000, 150_000, 200_000, 250_000)
 
@@ -146,7 +145,7 @@ def train(cfg, out):
 def code_version():
     git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     digest = hashlib.sha256()
-    for path in sorted((ROOT / "training").glob("*.py")):
+    for path in sorted(Path(__file__).parent.glob("*.py")):
         digest.update(path.read_bytes())
     return git("rev-parse", "--short", "HEAD"), git("status", "--porcelain", "--", "engine", "py/src", "tables") == "", digest.hexdigest()[:12]
 

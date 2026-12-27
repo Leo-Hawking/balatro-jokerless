@@ -1,14 +1,16 @@
-"""推进一批并行对局。选盲固定为开打；商店由固定规则处理，或者停下来交给商店网络（build=None）。"""
+"""推进一批并行对局。选盲默认每个都打；商店由固定规则处理，或者停下来交给商店网络（build=None）。"""
 
 import json
+from collections import Counter
 from typing import NamedTuple
 
 import numpy as np
 from balatro_rl import HANDS, Env
 
-from .encoding import MASKS, table
+from .encoding import MASKS, N_USE, T, table
 from .rewards import settle
 from .splits import branch_seed, train_root
+from .tarot import AIMED, AIMS
 
 # ---------------------------------------------------------------- 固定构筑规则（training-plan 05）。返回在这家店里依次做的动作
 
@@ -56,40 +58,68 @@ BUILDS = {"b0": b0, "b1": b1, "value": by_value}
 
 
 class Game:
-    """停在下一个出牌决策前；build=None 时也停在商店和拆包的决策前。obs 为 None 表示任务或整局已经结束。"""
+    """停在下一个出牌决策前；build=None 时也停在商店和拆包的决策前。obs 为 None 表示任务或整局已经结束。
+    槽位里的星球牌（女祭司、愚者给的）留着没有用处，拿到就用掉。skip(观察) 返回真就跳过这个盲注、拿标签，不给就从不跳。"""
 
-    def __init__(self, env, build=b0, watch=None):
-        self.env, self.build, self.watch = env, build, watch
+    def __init__(self, env, build=b0, watch=None, skip=None):
+        self.env, self.build, self.watch, self.skip = env, build, watch, skip
         self.log = []  # 从这个 env 的起点开始执行过的动作
+        self.count = Counter()  # 商店里各做了几次什么，名目见 bookkeep
         self._advance()
 
     def _do(self, action):
         self.log.append(action)
         return self.env.step(action)[2]
 
+    def bookkeep(self, action):
+        """按买的是什么记一笔。"""
+        kind, obs = action[0], self.obs
+        if kind == "open_pack":
+            kind = obs["shop_packs"][action[1]][0].split("_")[1]
+        elif kind in ("buy_and_use", "buy_card"):
+            kind = "planet" if obs["shop"][action[1]][0] in PLANET_HAND else "tarot"
+        self.count[kind] += 1
+
     def _advance(self):
-        while (obs := self.env.observe())["phase"] != "hand":
+        while True:
+            obs = self.env.observe()
             if obs["phase"] in ("won", "lost"):
                 obs = None
                 break
-            if obs["phase"] == "blind_select":
+            planet = next((i for i, (k, _) in enumerate(obs["consumables"]) if k in PLANET_HAND), None)
+            if planet is not None:
+                self._do(("use", planet, None))
+            elif obs["phase"] == "hand":
+                break
+            elif obs["phase"] == "blind_select":
                 if self.watch:
                     self.watch(self, obs)
-                self._do(("play_blind",))
+                self._do(("skip_blind",) if self.skip and obs["next_blind"] != "Boss" and self.skip(obs) else ("play_blind",))
             elif self.build is None:
                 break
             else:  # 商店和拆包
+                self.obs = obs
                 for a in self.build(obs, self.env):
+                    self.bookkeep(a)
                     self._do(a)
         self.obs = obs
 
     def shop(self, action):
         """商店网络选的一步。"""
+        self.bookkeep(action)
         self._do(action)
         self._advance()
 
     def play(self, task, kind, sub):
-        """kind：0 出牌、1 弃牌；sub 是 MASKS 的下标。返回（奖励，任务是否结束，是否打过当前盲注）。"""
+        """kind：0 出牌、1 弃牌，sub 是 MASKS 的下标；2、3 用掉手里第几种塔罗牌，sub 是 AIMS 的下标。
+        返回（奖励，任务是否结束，是否打过当前盲注）。"""
+        if kind >= 2:
+            held = [k for k, _ in self.obs["consumables"]]
+            key = sorted({T[k] for k in held if k in AIMED})[:N_USE][kind - 2]
+            self.count["used"] += 1
+            self._do(("use", held.index(list(T)[key]), AIMS[sub]))
+            self._advance()
+            return 0.0, self.obs is None, False
         events = self._do(("discard" if kind else "play", MASKS[sub]))
         reward, over, cleared = settle(task, self.obs, events)
         if over:
@@ -101,7 +131,7 @@ class Game:
 
 def play_all(games, choose, task="ante", shop=None):
     """把一批对局打到任务结束。choose(观察列表) → (kinds, subs)；shop(观察列表, 环境列表) → 商店动作，只在 build=None 时用到。
-    逐局产出每次出牌弃牌的 (局号, 执行前观察, kind, sub, cleared)。"""
+    逐局产出每次出牌、弃牌、用塔罗牌的 (局号, 执行前观察, kind, sub, cleared)。"""
     live = [i for i, g in enumerate(games) if g.obs]
     while live:
         visits = [i for i in live if games[i].obs["phase"] != "hand"]

@@ -5,19 +5,22 @@
     python -m training.replay A2-Ws8-s1 --root 1100003  # 逐步打印一局
     python -m training.replay J-Ws7warm50ks14long-s24-practice   # 联合训练的策略，商店由商店网络决定
     python -m training.replay chase --two               # 手写规则打两个底注；G2 是第一底注的手写规则
+    python -m training.replay T8-T43-s51-line2 --root 1100003    # 整局训练的策略，打到输为止。各底注的统计用 training.journey
 """
 
 import argparse
+import re
 from collections import Counter
 
 import numpy as np
 from balatro_rl import Env
 
+from . import ROOT
 from .ante_two import snapshot
 from .baselines import chase, rule
-from .encoding import DEVICE, SLOTS
+from .encoding import SLOTS
 from .evaluate import greedy
-from .models import PlayNet, adopt
+from .models import PlayNet, revive
 from .report import card, table
 from .runner import BUILDS, PLANET_HAND, Game, b0, b1, entry_name, play_all
 from .shopnet import ShopNet, shopping
@@ -29,13 +32,33 @@ HAND = {
     "Flush Five": "同花五条", "Flush House": "同花葫芦", "Five of a Kind": "五条", "Straight Flush": "同花顺", "Four of a Kind": "四条",
     "Full House": "葫芦", "Flush": "同花", "Straight": "顺子", "Three of a Kind": "三条", "Two Pair": "两对", "Pair": "对子", "High Card": "高牌",
 }  # fmt: skip
+_ZH = ROOT / "vendor/balatro_src/localization/zh_CN.lua"  # 原版的中文语言文件，只读取，不进仓库
+MARK = {"m_glass": "玻", "m_steel": "钢", "m_mult": "倍", "m_bonus": "筹", "m_lucky": "运", "m_wild": "万", "m_gold": "金", "m_stone": "石"}  # 逐步记录里跟在牌后面的一个字
+_BOSS_NAME = dict(re.findall(r'\b(bl_\w+)=\{\s*name="([^"]+)"', _ZH.read_text("utf-8"))) if _ZH.exists() else {}
+boss_name = lambda key: _BOSS_NAME.get(key, key[3:])  # Boss 的中文译名；没有原版文件时用英文代号
 
 
-def play(roots, choose, build=b0, task="ante", block=4096, shop=None):
-    """打到任务结束。返回每局的完整动作记录和打过的盲注数。分块推进只为省内存。"""
+TAROT_NAME = {
+    "c_fool": "愚者（复制上一张用过的塔罗或星球牌）", "c_magician": "魔术师（2 张变幸运牌）", "c_high_priestess": "女祭司（给 2 张星球牌）", "c_empress": "皇后（2 张加 4 倍率）",
+    "c_emperor": "皇帝（给 2 张塔罗牌）", "c_heirophant": "教皇（2 张加 30 筹码）", "c_lovers": "恋人（1 张变万能花色）", "c_chariot": "战车（1 张变钢铁牌）", "c_justice": "正义（1 张变玻璃牌）",
+    "c_hermit": "隐者（钱翻倍，最多加 20）", "c_wheel_of_fortune": "命运之轮（无作用）", "c_strength": "力量（2 张点数加 1）", "c_hanged_man": "倒吊人（摧毁 2 张）", "c_death": "死神（1 张变成另 1 张）",
+    "c_temperance": "节制（无作用）", "c_devil": "恶魔（1 张变黄金牌）", "c_tower": "高塔（1 张变石头牌）", "c_star": "星星（3 张变方片）", "c_moon": "月亮（3 张变梅花）", "c_sun": "太阳（3 张变红桃）",
+    "c_judgement": "审判（禁用）", "c_world": "世界（3 张变黑桃）",
+}  # fmt: skip
+
+
+GHOST_NAME = {
+    "c_talisman": "护身符（1 张加金色蜡封）", "c_deja_vu": "既视感（1 张加红色蜡封）", "c_trance": "入迷（1 张加蓝色蜡封）", "c_medium": "灵媒（1 张加紫色蜡封）",
+    "c_aura": "光环（1 张加随机版本）", "c_cryptid": "神秘生物（1 张多复制 2 张）", "c_sigil": "符印（手牌全变成同一种花色）", "c_ouija": "占卜（手牌全变成同一种点数，手牌上限少 1）",
+    "c_immolate": "火祭（摧毁 5 张，得 20 元）", "c_familiar": "使魔（毁 1 张，加 3 张强化的人头牌）", "c_grim": "严峻（毁 1 张，加 2 张强化的 A）", "c_incantation": "咒语（毁 1 张，加 4 张强化的数字牌）",
+}  # fmt: skip
+
+
+def play(roots, choose, build=b0, task="ante", block=4096, shop=None, begin=None):
+    """打到任务结束。返回每局的完整动作记录和打过的盲注数。分块推进只为省内存。begin 是每局的开局状态，不给就是普通开局。"""
     logs, stage = [], np.zeros(len(roots), int)
     for start in range(0, len(roots), block):
-        games = [Game(Env(r), None if shop else build) for r in roots[start : start + block]]
+        games = [Game(Env(r, begin[start + j] if begin else None), None if shop else build) for j, r in enumerate(roots[start : start + block])]
         for i, before, _, _, cleared in play_all(games, choose, task, shop):
             if cleared:
                 stage[start + i] = 3 * (before["ante"] - 1) + SLOTS[before["next_blind"]] + 1
@@ -43,11 +66,16 @@ def play(roots, choose, build=b0, task="ante", block=4096, shop=None):
     return logs, stage
 
 
+def item_of(obs, action):
+    """这一步买、拿、用、卖的是什么。没有就是 None。"""
+    zone = {"buy_and_use": "shop", "buy_card": "shop", "open_pack": "shop_packs", "use": "consumables", "sell": "consumables", "pick": "pack"}.get(action[0])
+    return None if zone is None else obs[zone][action[1]] if zone == "pack" else obs[zone][action[1]][0]
+
+
 def bought(obs, action):
-    """这一步得到的星球（买明牌或从天体包里选），没有就是 None。"""
-    if action[0] == "buy_and_use":
-        return obs["shop"][action[1]][0]
-    return obs["pack"][action[1]] if action[0] == "pick" else None
+    """这一步得到的星球（买明牌或从天体包里选），没有就是 None。女祭司、愚者给的不算，那是另外用掉的。"""
+    item = item_of(obs, action)
+    return item if action[0] in ("buy_and_use", "pick") and item in PLANET_HAND else None
 
 
 def tally(roots, logs, stages):
@@ -68,11 +96,11 @@ def tally(roots, logs, stages):
             events = env.step(action)[2]
             if item := bought(obs, action):
                 n[shop, "buy"] += 1
-                n[shop, "planet", PLANET_HAND.get(item, item)] += 1
-            if kind == "buy_and_use":
+                n[shop, "planet", PLANET_HAND[item]] += 1
+            if kind in ("buy_and_use", "buy_card"):
                 n[shop, "spent"] += obs["shop"][action[1]][1]
             elif kind == "open_pack":
-                n[shop, "pack"] += 1
+                n[shop, "pack"] += "celestial" in item_of(obs, action)
                 n[shop, "spent"] += obs["shop_packs"][action[1]][1]
             elif kind == "play_blind":
                 places = [entry_name(obs)] + [obs["blinds"][2] + second] * (obs["next_blind"] == "Boss")
@@ -151,17 +179,26 @@ def describe(n):
     return text
 
 
+TRIM = {"foil": "闪箔", "holo": "镭射", "polychrome": "多彩", "Gold": "金封", "Red": "红封", "Blue": "蓝封", "Purple": "紫封"}
+
+
+def full_card(c):
+    """一张牌的全称：花色点数，加上强化、版本、蜡封各一两个字。暗牌只写“暗牌”。"""
+    return card(c) + "".join(names[x] for names, x in zip((MARK, TRIM, TRIM), c[2:5]) if x) if c else "暗牌"
+
+
 def show(root, log):
     """逐步打印一局。"""
-    env, write = Env(root), lambda c: card(c) if c else "暗牌"
-    lines = [f"根 {root}。括号里的牌已失效。"]
+    env, write = Env(root), full_card
+    place = lambda obs: SLOT[entry_name(obs)] if obs["ante"] <= 2 else f"第 {obs['ante']} 底注{SLOT[obs['next_blind']]}"
+    lines = [f"开局种子 {root}。括号里的牌已失效。"]
     for action in log:
         obs, kind = env.observe(), action[0]
         events = env.step(action)[2]
         if kind == "play_blind":
             total = 0
-            boss = f"（{obs['blinds'][2][3:]}）" if obs["next_blind"] == "Boss" else ""
-            lines += ["", f"{SLOT[entry_name(obs)]}{boss}，目标 {events[0][2]:.0f}"]
+            boss = f"（{boss_name(obs['blinds'][2])}）" if obs["next_blind"] == "Boss" else ""
+            lines += ["", f"{place(obs)}{boss}，目标 {events[0][2]:.0f}"]
         elif kind in ("play", "discard"):
             picked = " ".join(write(c) for i, c in enumerate(obs["hand"]) if action[1] >> i & 1)
             line = f"  手牌 {' '.join(map(write, obs['hand']))}  {'出' if kind == 'play' else '弃'} {picked}"
@@ -176,18 +213,26 @@ def show(root, log):
             lines.append(line)
         elif kind == "leave_shop":
             lines.append(f"  商店：带着 {obs['dollars']} 元离开")
-        elif item := bought(obs, action):
-            hand = PLANET_HAND.get(item)
-            lines.append(f"  商店：{'买' if kind == 'buy_and_use' else '包里选'}{HAND[hand]}星球，升到 {obs['levels'][hand] + 1} 级" if hand else f"  商店：{item}")
+        elif kind == "reroll":
+            lines.append(f"  商店：花 {obs['reroll_cost']} 元刷新")
+        elif kind == "skip_pack":
+            lines.append("  商店：包里剩下的都不要")
         else:
-            lines.append(f"  商店：花 {obs['shop_packs'][action[1]][1]} 元开天体包" if kind == "open_pack" else f"  商店：{action}")
+            item, hand = item_of(obs, action), PLANET_HAND.get(item_of(obs, action))
+            pack = lambda key: next(name for kind, name in (("celestial", "天体包"), ("arcana", "塔罗包"), ("standard", "标准包"), ("spectral", "幻灵包")) if kind in key)
+            what = f"{HAND[hand]}星球，升到 {obs['levels'][hand] + 1} 级" if hand else full_card(item) if isinstance(item, tuple) else (TAROT_NAME | GHOST_NAME).get(item) or pack(item)
+            verb = {"buy_and_use": "买下就用", "buy_card": "买下留着", "open_pack": "打开", "pick": "包里选", "use": "用掉", "sell": "卖掉"}[kind]
+            aim = action[2] if len(action) > 2 else None
+            on = [obs["hand"][i] for i in aim] if isinstance(aim, tuple) else [c for i, c in enumerate(obs["hand"]) if aim >> i & 1] if aim else []
+            where = "把 {} 变成 {}".format(*map(write, on)) if isinstance(aim, tuple) else f"用在 {' '.join(map(write, on))}" if on else ""
+            lines.append(f"  {'战斗中' if obs['phase'] == 'hand' else '商店'}：{verb}{what}" + (f"，{where}" if where else ""))
     return "\n".join(lines)
 
 
 def network(name):
     """运行名 → 训练完的出牌网络。"""
     x = snapshot(name)
-    return adopt(PlayNet(x["config"]["width"]).to(DEVICE), x["net"]).eval()
+    return revive(PlayNet, x["net"]).eval()
 
 
 def policy(name):
@@ -197,13 +242,18 @@ def policy(name):
     return greedy(network(name), snapshot(name)["config"]["draws"])
 
 
+def goods(name):
+    """这次训练的商店开放到哪一档：0 只有星球，1 加塔罗牌，2 加标准包，3 加幻灵包。"""
+    return sum(snapshot(name)["config"].get(k, 0) for k in ("tarot", "standard", "spectral"))
+
+
 def store(name, raw=False):
     """联合训练的运行名 → 它的商店策略（raw 时返回网络本身）；其他名字没有商店网络，返回 None。"""
-    if not name.startswith("J-"):
+    if not name.startswith(("J-", "T-", "T8-")):
         return None
-    net = ShopNet().to(DEVICE)
-    net.load_state_dict(snapshot(name)["shop"])
-    return net.eval() if raw else shopping(net.eval())
+    x = snapshot(name)
+    net = revive(ShopNet, x["shop"]).eval()
+    return net if raw else shopping(net, network(name), goods(name))
 
 
 def main():
@@ -213,10 +263,12 @@ def main():
     parser.add_argument("--two", action="store_true", help="打两个底注，商店按价值买星球。第二底注的策略默认就是这样")
     parser.add_argument("--build", choices=list(BUILDS), help="换一种商店规则")
     args = parser.parse_args()
-    two = args.two or args.run.startswith(("A2-", "J-"))
+    full = args.run.startswith("T8-")
+    assert args.root or not full, "整局训练的统计请用 python -m training.journey"
+    two = args.two or args.run.startswith(("A2-", "J-", "T-"))
     build = BUILDS[args.build or ("value" if two else "b0")]
     roots = [args.root] if args.root else DEV_PILOT
-    logs, stages = play(roots, policy(args.run), build, "ante2" if two else "ante", shop=None if args.build else store(args.run))
+    logs, stages = play(roots, policy(args.run), build, "ante8" if full else "ante2" if two else "ante", shop=None if args.build else store(args.run))
     n = tally(roots, logs, stages)
     print(show(args.root, logs[0]) if args.root else "\n".join(describe(n)))
 

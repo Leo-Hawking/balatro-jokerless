@@ -7,7 +7,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from .encoding import DEVICE, Features, encode, features
+from . import former
+from .encoding import DEVICE, Features, compiled, encode, features
 from .rewards import gae
 
 
@@ -63,7 +64,10 @@ def collect(net, games, steps, lam, draws=True):
 
 
 def pick(batch, i):
-    return {k: type(v)(*(f[i] for f in v)) if k == "x" else v[i] for k, v in batch.items()}
+    out = {k: type(v)(*(f[i] for f in v)) if k == "x" else v[i] for k, v in batch.items()}
+    if hasattr(out["x"], "open"):  # 紧凑存着的出牌局面，用到时才展开，见 tarot.Packed
+        out["x"] = out["x"].open()
+    return out
 
 
 @torch.no_grad()
@@ -77,32 +81,65 @@ def ratio_error(net, batch, size=1000):
     return worst
 
 
-def update(net, opt, batch, cfg):
-    """batch 里可以带 free：这一步是否真的有得选。没得选的不进策略损失，只训练价值。"""
+def judge(out, ret):
+    """价值的损失。按底注分开时，每个还没打过的底注都是一道“过不过得去”的判断题，用交叉熵。"""
+    if out.view is None:
+        return (out.value - ret).square().mean()
+    wrong = nn.functional.binary_cross_entropy_with_logits(out.view.logit, ret, reduction="none")
+    return (wrong * out.view.ahead).sum(1).mean()
+
+
+_quick = compiled(lambda x, net: net(x))
+
+
+def think(x, net):
+    """训练时过一遍网络。只编译 Transformer，能快一倍多；集合网络本来就快，编译后宽的那种还会在显卡上报错。"""
+    return _quick(x, net) if hasattr(net, "core") else net(x)
+
+
+def value_only(net, name):
+    """策略要保持不动时，这个参数能不能练。Transformer 刚接上时能练的更多，见 former.value_only。"""
+    if hasattr(net, "core"):
+        return former.value_only(net, name)
+    return name.startswith("far.")
+
+
+def update(net, opt, batch, cfg, actor_on=True, teach=0.0):
+    """batch 里可以带 free：这一步是否真的有得选。没得选的不进策略损失，只训练价值。actor_on=False 时只校准价值头，策略不动。
+    batch 里还可以带教材（见 joint.lesson）：hint 是手写规则建议的动作，没有建议的是 -1；calm 标出该照旧打的局面，old 是原来的打法（对数概率）。
+    teach 是跟着教材学的力度，1 相当于建议的动作优势高出一个标准差。"""
     free = batch["free"] if "free" in batch else torch.ones_like(batch["adv"])
     real = batch["adv"][free > 0]
     adv = (batch["adv"] - real.mean()) / (real.std() + 1e-8) * free
     batch = {**batch, "adv": adv, "free": free}
-    logs = []
+    logs, still = [], [] if actor_on else [p for name, p in net.named_parameters() if not value_only(net, name)]
     for _ in range(cfg.epochs):
         for i in torch.randperm(len(adv), device=DEVICE).split(cfg.minibatch):
             b = pick(batch, i)
-            out = net(b["x"])
-            log_ratio = out.joint().gather(1, b["act"][:, None])[:, 0] - b["logp"]
+            out = think(b["x"], net)
+            joint = out.joint()
+            log_ratio = joint.gather(1, b["act"][:, None])[:, 0] - b["logp"]
             ratio = log_ratio.exp()
             actor = -torch.min(ratio * b["adv"], ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * b["adv"]).sum() / b["free"].sum().clamp(min=1)
-            critic = (out.value - b["ret"]).square().mean()
+            critic = judge(out, b["ret"])
             entropy = out.entropy().mean()
-            loss = actor + cfg.value_coef * critic - cfg.entropy_coef * entropy
+            loss = actor + cfg.value_coef * critic - cfg.entropy_coef * entropy if actor_on else critic
+            if teach and actor_on:
+                loss = loss - teach * (joint.gather(1, b["hint"].clamp(min=0)[:, None])[:, 0] * (b["hint"] >= 0)).mean()
+                loss = loss - teach * ((b["old"].float().exp() * joint.clamp(min=-50)).sum(1) * b["calm"]).mean()  # 做不了的动作原来的概率是 0，截到 -50 只是免得 0 乘无穷
             opt.zero_grad()
             loss.backward()
+            for p in still:
+                p.grad = None
             norm = nn.utils.clip_grad_norm_(net.parameters(), cfg.max_grad)
             opt.step()
             with torch.no_grad():
                 logs.append(torch.stack([(ratio - 1 - log_ratio).mean(), ((ratio - 1).abs() > cfg.clip).float().mean(), entropy, critic, norm]))
     kl, clipped, entropy, critic, norm = torch.stack(logs).mean(0).tolist()
     assert np.isfinite([kl, entropy, critic, norm]).all(), "损失或梯度出现非有限值"
-    fit = 1 - (batch["ret"] - batch["value"]).var() / batch["ret"].var().clamp(min=1e-8)
+    total = lambda x: x if x.dim() == 1 else x @ net.far.worth
+    ret, value = total(batch["ret"]), total(batch["value"])
+    fit = 1 - (ret - value).var() / ret.var().clamp(min=1e-8)
     return {"kl": kl, "clipped": clipped, "entropy": entropy, "critic": critic, "grad": norm, "explained": fit.item()}
 
 

@@ -14,7 +14,7 @@ from balatro_rl import HANDS, Env  # noqa: E402
 from training import splits  # noqa: E402
 from training.ante_one import Config  # noqa: E402
 from training.baselines import rule  # noqa: E402
-from training.encoding import BOSS, BOSS_ANTE, DEVICE, MASKS, N_DECK, N_HAND, NUMS, WINDOW, C, H, encode, features, potentials, relabel_suits, rules  # noqa: E402
+from training.encoding import BOSS, BOSS_ANTE, DEVICE, MASKS, N_DECK, N_HAND, NUMS, WINDOW, C, at_boss, encode, features, potentials, relabel_suits, rules  # noqa: E402
 from training.evaluate import entries, paired, run  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.ppo import Games, collect, ratio_error, update  # noqa: E402
@@ -56,11 +56,11 @@ def parts(raw):
     """potentials 的输入，花色已换成相对编号。"""
     cards, _ = relabel_suits(raw.cards)
     col = lambda name: raw.nums[:, NUMS.index(name)]
-    return cards[:, :N_HAND], cards[:, N_HAND : N_HAND + N_DECK], rules(raw), *map(col, ("size", "n_hand", "n_deck", "n_unseen"))
+    return cards[:, :N_HAND], cards[:, N_HAND : N_HAND + N_DECK], rules(raw), *map(col, ("size", "n_hand", "n_deck", "n_unseen")), at_boss(raw, "bl_serpent")
 
 
 def test_splits_do_not_overlap():
-    fixed = [splits.DIAGNOSTICS, splits.DEV_PILOT, splits.DEV, splits.CONFIRM, splits.PROBE, splits.CONFIRM2, splits.TEST, splits.ANCHOR_ROOTS, splits.ANCHOR_ROOTS2]
+    fixed = [splits.DIAGNOSTICS, splits.DEV_PILOT, splits.DEV, splits.CONFIRM, splits.PROBE, splits.CONFIRM2, splits.CONFIRM3, splits.CONFIRM4, splits.CONFIRM5, splits.CONFIRM6, splits.TEST, splits.ANCHOR_ROOTS, splits.ANCHOR_ROOTS2]
     ends = sorted((r[0], r[-1]) for r in fixed)
     assert all(a[1] < b[0] for a, b in zip(ends, ends[1:]))
     assert ends[-1][1] < splits.train_root(0, 0) and splits.train_root(99, splits._BLOCK - 1) < splits.branch_seed(0, 0)
@@ -222,7 +222,7 @@ def test_hidden_information_never_reaches_the_policy(states, net):
             other = env.clone()
             other.resample_hidden(seed)
             others.append(other.observe())
-        assert all((a == b).all() for a, b in zip(base, net(features(encode(others)))))
+        assert all((a == b).all() for a, b in zip(base[:4], net(features(encode(others)))))
 
 
 def test_anchors_replay_and_launch_ratio(tmp_path):
@@ -281,7 +281,7 @@ def test_first_update(net):
     x = batch["x"]
     out = net(x)
     p = out.joint().exp()
-    allowed = (x.valid[:, None] & torch.stack([torch.ones_like(x.can_discard), x.can_discard], 1)[..., None]).flatten(1)
+    allowed = torch.cat([(x.valid[:, None] & torch.stack([torch.ones_like(x.can_discard), x.can_discard], 1)[..., None]).flatten(1), x.can_use], 1)
     assert (p.sum(1) - 1).abs().max() < 1e-5 and (p[~allowed] == 0).all() and allowed.gather(1, batch["act"][:, None]).all()
     before = [w.clone() for w in net.parameters()]
     update(net, torch.optim.Adam(net.parameters(), 1e-3), batch, cfg)

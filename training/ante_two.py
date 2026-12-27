@@ -56,9 +56,11 @@ class Config:
 
 
 def snapshot(name):
-    """某次训练的最终策略。第一底注写 W-s8 这种短名，第二底注（A2-）和联合训练（J-）写完整目录名。"""
-    out = DATA / (name if name.startswith(("A2-", "J-")) else f"E10.1b-{name}")
-    last = max(out.glob("policy_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
+    """某次训练的最终策略。第一底注写 W-s8 这种短名，第二底注（A2-）、联合训练（J-）、加塔罗牌（T-）写完整目录名。
+    名字后面加 @60 就取第 60 次更新时的策略。"""
+    name, _, at = name.partition("@")
+    out = DATA / (name if name.startswith(("A2-", "J-", "T-", "T8-")) else f"E10.1b-{name}")
+    last = out / f"policy_{at}.pt" if at else max(out.glob("policy_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
     return torch.load(last, map_location=DEVICE)
 
 

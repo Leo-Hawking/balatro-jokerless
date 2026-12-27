@@ -61,7 +61,7 @@ def pillar_example(net, draws):
         game.play("ante", k[0], s[0])
     x = features(encode([game.obs]), draws)
     out = net(x)
-    p = out.joint().exp()[0].view(2, -1)
+    p = out.joint().exp()[0, :-2].view(2, -1)  # 最后两列是用塔罗牌，这里用不到
     clear = x.score[0] >= 13
     size = torch.tensor([m.bit_count() for m in MASKS], device=DEVICE)
     k, s = (int(v[0]) for v in out.greedy())

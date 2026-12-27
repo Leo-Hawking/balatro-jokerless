@@ -21,8 +21,8 @@ from training.ppo import ratio_error, update  # noqa: E402
 from training.probe import STRAIGHTS, ranked, reroll  # noqa: E402
 from training.replay import SLOT, play, tally  # noqa: E402
 from training.runner import PLANET_HAND, Game, by_value, play_all  # noqa: E402
-from training.shopnet import N_CHOICES, N_SHELF, PACKS, ShopNet, choices, encode_visits, shopping  # noqa: E402
-from training.study import habits, limits, money, study  # noqa: E402
+from training.shopnet import N_CHOICES, PACKS, ShopNet, choices, encode_visits, shopping  # noqa: E402
+from training.study import full_name, habits, limits, money, study  # noqa: E402
 
 
 def as_shop(rule):
@@ -108,11 +108,11 @@ def test_shop_network_input(visits):
         others.append(other)
     y = encode_visits([e.observe() for e in others], [choices(e.observe(), e) for e in others])
     assert all((a == b).all() for a, b in zip(x, y))
-    order = torch.tensor([1, 0, 3, 2, 5, 4, 6, 7], device=DEVICE)
+    order = torch.randperm(N_CHOICES, device=DEVICE)
     a, b = net(x), net(x._replace(item=x.item[:, order], valid=x.valid[:, order]))
     p, q = a.logp.exp()[:, order], b.logp.exp()
     assert torch.allclose(p, q, atol=1e-5) and torch.allclose(a.value, b.value, atol=1e-5)
-    assert (a.logp.exp()[~x.valid] == 0).all() and (N_SHELF, N_CHOICES) == (4, 8)
+    assert (a.logp.exp()[~x.valid] == 0).all() and not x.valid[:, 8:].any()  # 后 8 个格子只有加了塔罗牌才用到
 
 
 def test_new_shop_path_equals_old():
@@ -146,7 +146,7 @@ def test_rollout_equals_replay():
     start = {"levels": {h: 12 for h in HANDS}}  # 随机策略也能走远
     games = [Game(Env(r, start), None) for r in roots]
     plays, shops = Track(500), Track(100)  # 故意留小，检查自动加大
-    won = rollout(play_net, shop_net, games, plays, shops)
+    won = (rollout(play_net, shop_net, games, plays, shops) >= 2).astype(np.float32)
     assert 5 < won.sum() < len(roots) and all(g.obs is None for g in games)
     count, free, beat = {"play": 0, "shop": 0}, 0, []
     for r, g in zip(roots, games):
@@ -224,8 +224,9 @@ def test_replay_with_shop_network():
 def test_ledger_balances():
     """细账对得上：进店的钱减花掉的等于离店的钱，上一家离店加收入等于下一家进店；买到的比例不超过 1；Boss 场数等于实际开打数。"""
     torch.manual_seed(2)
-    roots = splits.DIAGNOSTICS[:150]
-    for build, shop in ((by_value, None), (None, shopping(ShopNet().to(DEVICE)))):
+    roots, net = splits.DIAGNOSTICS[:150], ShopNet().to(DEVICE)
+    torch.nn.init.normal_(net.score[-1].weight)  # 各种东西都会买一些
+    for build, shop in ((by_value, None), (None, shopping(net))):
         logs, stage = play(roots, chase, build, "ante2", shop=shop)
         n = study(roots, logs)
         places = list(SLOT)[1:]
@@ -248,7 +249,9 @@ def test_ledger_balances():
         black_hole = sum(n[p, "pack pick", "c_black_hole"] for p in places)
         lost = sum(v for k, v in n.items() if k[1:] == ("arm",))  # The Arm 每次出牌把牌型降一级
         assert gained == sum(v for k, v in n.items() if k[1] == "pack pick" or k[1:3] == ("buy", "planet")) + 11 * black_hole - lost
-        assert "对子星球" in "\n".join(habits(n)) and "离店时的钱" in "\n".join(money(n)) and "flint" in "\n".join(limits(n))
+        assert "对子星球" in "\n".join(habits(n)) and "离店时的钱" in "\n".join(money(n))
+        fought = {k[0][1] for k, v in n.items() if v and k[1:] == ("fights",) and k[0][0] == 2}
+        assert fought and all(full_name(b) in "\n".join(limits(n)) for b in fought)
 
 
 def test_boss_comparison():

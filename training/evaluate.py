@@ -4,19 +4,40 @@ import numpy as np
 import torch
 from balatro_rl import Env
 
-from .encoding import SLOTS, encode, features
+from .encoding import NUMS, SLOTS, TAROTS, encode
 from .runner import Game, b0, play_all
 from .splits import dev_branch
+from .tarot import decide, options, pack, rows, search
 
 
-def greedy(net, draws=True, size=1024):
-    """网络的贪心策略。"""
+def aimed(net, raw, kind, sub, heat=0.0):
+    """决定用掉塔罗牌的那几行，把 sub 换成往后看一步挑出来的目标。"""
+    use = (kind >= 2).nonzero()[:, 0]
+    if len(use):
+        part = rows(raw, use)
+        sub = sub.clone()
+        sub[use] = search(net, part, options(part).gather(1, kind[use, None] - 2), heat)[0][:, 0]
+    return sub
+
+
+def greedy(net, draws=True, size=1024, soon=False, anywhere=False, rescue=False):
+    """网络的贪心策略。后三个开关只用来做对照：soon 是塔罗牌到手后第一次能用就用；anywhere 是目标随便挑；
+    rescue 是只剩最后一次出牌、最高分也不够时，先把塔罗牌用掉再说。"""
 
     @torch.no_grad()
     def choose(obs):
         kinds, subs = [], []
         for i in range(0, len(obs), size):
-            k, s = net(features(encode(obs[i : i + size]), draws)).greedy()
+            raw = encode(obs[i : i + size])
+            x = pack(raw)
+            k, s = (decide(x, net) if draws else net(x.open(draws))).greedy()
+            can = x.can_use.any(1)
+            if soon:
+                k = torch.where(can, 2 + x.can_use.long().argmax(1), k)
+            if rescue and can.any():  # x.use 里紧跟在牌名后面的几列见 tarot.look
+                after, enough = x.use[..., len(TAROTS) + 1], x.use[..., len(TAROTS) + 2].amax(1) > 0
+                k = torch.where(can & (k == 0) & (raw.nums[:, NUMS.index("hands")] == 1) & ~enough, 2 + after.argmax(1), k)
+            s = aimed(net, raw, k, s, 1000.0 if anywhere else 0.0)
             kinds += k.tolist()
             subs += s.tolist()
         return kinds, subs
@@ -24,21 +45,24 @@ def greedy(net, draws=True, size=1024):
     return choose
 
 
+COUNTS = ("planet", "celestial", "reroll", "tarot", "arcana", "used", "sell", "standard", "spectral")  # 买明牌星球、开天体包、刷新、买塔罗牌、开塔罗包、盲注里用掉、卖掉、开标准包、开幻灵包
+
+
 def run(roots, choose, build=b0, task="ante", shop=None):
     """从默认开局连打到任务结束。stage 是打过的盲注数：0 首盲就输，3 是过了底注 1 的 Boss，6 是过了底注 2 的。
-    给了 shop（商店网络）就不用 build。shop 一栏是每局买明牌星球、开天体包、刷新各几次。"""
+    给了 shop（商店网络）就不用 build。shop 一栏是每局各几次，名目见 COUNTS。"""
     games = [Game(Env(r), None if shop else build) for r in roots]
     boss = [np.array([g.obs["blinds"][2] for g in games]), np.full(len(games), "", "U16")]
     stage, plays, discards = np.zeros((3, len(games)), int)
     for i, before, kind, _, cleared in play_all(games, choose, task, shop):
-        discards[i] += kind
-        plays[i] += 1 - kind
+        discards[i] += kind == 1
+        plays[i] += kind == 0
         if before["ante"] == 2:
             boss[1][i] = before["blinds"][2]
         if cleared:
             stage[i] = 3 * (before["ante"] - 1) + SLOTS[before["next_blind"]] + 1
     return {"root": np.array(roots), "boss": boss[0], "boss2": boss[1], "stage": stage, "plays": plays, "discards": discards,
-            "shop": np.array([[sum(a[0] == k for a in g.log) for k in ("buy_and_use", "open_pack", "reroll")] for g in games])}  # fmt: skip
+            "shop": np.array([[g.count[k] for k in COUNTS] for g in games])}  # fmt: skip
 
 
 def entries(anchors, choose):
@@ -71,6 +95,11 @@ def summary(r):
         "discards": float(r["discards"].mean()), "plays": float(r["plays"].mean()),
         "by_boss": {b: [int(((r["boss"] == b) & (r["stage"] >= k)).sum()) for k in (2, 3)] for b in sorted(set(r["boss"]))},
     }  # fmt: skip
+
+
+def antes(r, goal):
+    """打过第 1 到第 goal 个底注的局数占全部开局的比例。"""
+    return [float((r["stage"] >= 3 * k).mean()) for k in range(1, goal + 1)]
 
 
 def summary2(r):

@@ -1,24 +1,24 @@
 """量东西值多少：出牌策略不变，只改开局或商店规则，看过第二底注 Boss 的比例（P2）变多少。
 
     python -m training.probe goods A2-Ws7warm50k-s14-long    # 开局送一份某样东西，18 组，约 5 分钟
+    python -m training.probe vouchers T-J31-s41-main         # 开局送一张优惠券，12 组
     python -m training.probe shop A2-Ws7warm50k-s14-long     # 换商店规则，6 组，约 2 分钟
     python -m training.probe planets J-Ws2s11long-s21-practice   # 9 种星球各送一级，看哪种牌型最值得升，约 2 分钟
     python -m training.probe duel J-Ws2s11long-s21-practice      # 天体包里同花、顺子星球都有时，拿哪张更好，约 1 分钟
     python -m training.probe goods chase --games 1024        # 局数少就快，误差也大
 
-同一批开局成对比较，第一行是对照。± 是 95% 区间的一半。联合训练的策略（J-）用它自己的商店网络，其余按价值买星球。
+同一批开局成对比较，第一行是对照。± 是 95% 区间的一半。联合训练的策略（J-、T-）用它自己的商店网络，其余按价值买星球。
 """
 
 import argparse
 
 import numpy as np
-from balatro_rl import HANDS, SUITS, Env
+from balatro_rl import HANDS, Env
 
+from .decks import PLAIN
 from .replay import HAND, TO, policy, store
 from .runner import PLANET_HAND, Game, b0, b1, by_value, entry_name, play_all
 from .splits import PROBE, dev_branch
-
-PLAIN = [(s, r, None, None, None) for s in SUITS for r in range(2, 15)]  # 标准牌组：花色、点数、强化、版本、蜡封
 
 
 def changed(cards, enhancement=None, edition=None, suit=None):
@@ -47,6 +47,14 @@ GOODS = {
     "幻灵：1 张多彩": changed(HIGH[:1], edition="polychrome"),
     "幻灵：8 张方片换成黑桃": changed([("Diamonds", r) for r in range(7, 15)], suit="Spades"),
 }
+
+VOUCHERS = {"什么都不送": None} | {  # 不含两张改变任务本身的：多 1 张手牌（出牌网络只看 8 张）、底注减 1
+    f"优惠券：{name}": {"vouchers": [key]}
+    for name, key in {
+        "每盲注多 1 次出牌": "v_grabber", "每盲注多 1 次弃牌": "v_wasteful", "商店多 1 格": "v_overstock_norm", "商店打 75 折": "v_clearance_sale", "刷新便宜 2 元": "v_reroll_surplus",
+        "多 1 个空位": "v_crystal_ball", "天体包必有最常打牌型的星球": "v_telescope", "塔罗牌更常见": "v_tarot_merchant", "星球牌更常见": "v_planet_merchant", "利息上限 10 元": "v_seed_money", "货架上有游戏牌": "v_magic_trick",
+    }.items()
+}  # fmt: skip
 
 
 def reroll(keep, limit=99):
@@ -141,9 +149,10 @@ def duel(name, roots, cards=("c_jupiter", "c_saturn"), futures=4):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("goods", "planets", "shop", "duel"))
+    parser.add_argument("what", choices=("goods", "planets", "vouchers", "shop", "duel"))
     parser.add_argument("run", help="运行名，或规则名 chase")
     parser.add_argument("--games", type=int, default=8192, help=f"局数，至多 {len(PROBE):,}")
+    parser.add_argument("--only", nargs="*", default=[""], help="只量名字里有这些字的，对照总是要打")
     args = parser.parse_args()
     choose, shop, roots, base = policy(args.run), store(args.run), PROBE[: args.games], None
     if args.what == "duel":
@@ -153,7 +162,9 @@ def main():
             d = (won[k, 1].mean(1) - won[k, 0].mean(1))
             print(f"{TO[p] if p else '全部':<12} {k.sum():>5} 个局面  自己拿同花 {(own[k] == 0).mean():.0%}、拿顺子 {(own[k] == 1).mean():.0%}  过第二底注：拿同花 {won[k, 0].mean():.1%}，拿顺子 {won[k, 1].mean():.1%}  差 {d.mean():+.1%} ±{1.96 * d.std() / k.sum() ** 0.5:.1%}")
         return
-    for name, value in {"goods": GOODS, "planets": PLANETS, "shop": SHOPS}[args.what].items():
+    for name, value in {"goods": GOODS, "planets": PLANETS, "vouchers": VOUCHERS, "shop": SHOPS}[args.what].items():
+        if base is not None and not any(word in name for word in args.only):
+            continue
         won, rolls, ups = measure(roots, choose, build=value) if args.what == "shop" else measure(roots, choose, value, shop=shop)
         base = won if base is None else base
         d = won[:, 1].astype(float) - base[:, 1]

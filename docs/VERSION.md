@@ -77,6 +77,17 @@ If `cargo` prints nothing and hangs, the `sccache` server has most likely failed
 
 Tests that need the game DLL run through PowerShell from WSL2 and read the game directory on the D: drive by default. Set `BALATRO_DIR` if yours is elsewhere. They are skipped when it is not found.
 
+## Latest rerun
+
+On 2026-12-29, after `guess.rs` was added to the engine and the training interface was extended. If anything in `engine/src/` changes, run these again before tagging a version.
+
+| Check | Result |
+|---|---|
+| Full replays | 10,844 games, 1,003,950 steps, 0 differences; coverage table met. In 55 games the original itself crashed: Cerulean Bell with hand and deck both empty, see [DIVERGENCES.md](DIVERGENCES.md) |
+| Scoring | 1,000,000 random hands, 0 differences |
+| Monte Carlo | All 261 rows pass. [MONTE_CARLO.md](MONTE_CARLO.md) shows the run made for `v1.0` |
+| Real game | The 20-game batch was not repeated. The trained player's own games there, more than 1,100 steps on 2026-12-28, matched at every step ([TRAINING_LOG.md](TRAINING_LOG.md), entry 41) |
+
 ## Re-exporting the value tables
 
 ```bash

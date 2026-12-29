@@ -186,13 +186,21 @@ def without_part():
     marks = [(k, [(a[0], "--s1" if a[0] + a[1] < 0 else "--s0", False)], (a[0] - a[1], a[0] + a[1], "--s1" if a[0] + a[1] < 0 else "--s0"), [(f"{p:.1%}", "通关"), (say(a), "个百分点"), (say(b, 2), "个底注")]) for k, p, a, b in rows]
     return f"""
 <h2 id="without">拿走一样，通关率掉多少</h2>
-<p>{WITHOUT_SAYS(rows, base)}</p>
+{WITHOUT_SAYS(rows, base)}
 {figure("少了这一样，通关变了几个百分点", f"同样 {got.GAMES:,} 个开局，照常打通关 {pct(base, 1)}。每次只在商店里拿走一样，别的不动，也不重新训练。横线是 95% 误差，灰的是误差里含零。", dots(marks, ticks[0], 5, ticks, lambda v: minus(f"{v:+d}") if v else "0", "每次拿走一样东西，通关率变化多少个百分点", left=250, step=32, mark=(0, "照常打")), table(["拿走什么", "通关", "通关变了，百分点", "多过几个底注"], [[k, pct(p, 1), say(a), say(b, 2)] for k, p, a, b in rows]))}
 """
 
 
 def WITHOUT_SAYS(rows, base):
-    return ""
+    must, some, none = [r for r in rows if r[2][0] < -8], [r for r in rows if r[2][0] >= -8 and r[2][0] + r[2][1] < 0], [r for r in rows if r[2][0] + r[2][1] >= 0]
+    names = lambda rs: "、".join(k for k, *_ in rs)
+    return f"""
+<p>同样的开局再打一遍，每次只拿走一样，别的不动，也不重新训练。掉得越多，说明现在的打法越离不开它；重新练过的话会用别的补回来一些，所以这是最多掉多少。为了省时间，除了“拆包时用手里的牌”那一行，都是关着它打的，所以照常打是 {pct(base, 1)}。</p>
+<ul>
+{f"<li><b>离不开的 {len(must)} 样：</b>" + "；".join(f"没有{k}，通关只剩 {pct(p, 1)}" for k, p, _, _ in must) + "。</li>" if must else ""}
+{f"<li><b>有用，但少了也能打：</b>{names(some)}，各掉 {min(-r[2][0] for r in some):.1f} 到 {max(-r[2][0] for r in some):.1f} 个百分点。</li>" if some else ""}
+{f"<li><b>看不出差别的：</b>{names(none)}。</li>" if none else ""}
+</ul>"""
 
 
 WHY = (  # 每个阶段卡在哪、靠什么解决，次序同 attribution.ways。出处是训练更新记录的一览和第 31 到 44 条
@@ -261,8 +269,13 @@ def swap_part():
 """
 
 
-def SWAP_SAYS(x):
-    return ""
+def SWAP_SAYS(both):
+    out = []
+    for what, x in both.items():
+        new, play, shop, old = (x[k][0] for k in (("新", "新"), ("新", "旧"), ("旧", "新"), ("旧", "旧")))  # 都是新的；只有出牌是新的；只有商店是新的；都是旧的
+        more_ = "商店" if shop > play else "出牌"
+        out.append(f"<li><b>和“{what}”比：</b>旧的两个网络通关 {pct(old, 1)}。只换上新的商店到 {pct(shop, 1)}，只换上新的出牌到 {pct(play, 1)}，两个都换到 {pct(new, 1)}。{more_}涨得更多。</li>")
+    return f"<p>出牌和商店是两个网络，可以各换回以前的，看涨的那些主要是谁的功劳。</p><ul>{''.join(out)}</ul>"
 
 
 ROUNDS = {  # 考试的名目 → (图里叫什么, 怎么来的)

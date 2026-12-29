@@ -147,7 +147,7 @@ def test_thrift_only_blocks_what_costs_interest():
                 slots = choices(o, env, 5, PENDING)
                 x = encode_visits([o], [slots])
                 for until, tiers in A.THRIFT.values():
-                    ok = A.frugal(x, torch.zeros(1, len(slots), device=DEVICE), torch.tensor([until], device=DEVICE), torch.tensor([tiers], device=DEVICE))[0] == 0
+                    ok = A.frugal(x, torch.zeros(1, len(slots), device=DEVICE), *torch.tensor([(until, tiers)], device=DEVICE).unbind(1))[0] == 0  # 和 thrift 里一样，规矩是一行整数
                     for a, fine in zip(slots, ok.tolist()):
                         if a is None:
                             continue

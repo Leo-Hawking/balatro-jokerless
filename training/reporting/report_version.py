@@ -253,8 +253,10 @@ def EARLY_SAYS():
     v = 3 if 3 in same else [*same][0]
     chart = bars([(f"平均 {c:.0f} 元", w, "--s1", [(f"{w:.1%}", "通关"), (f"{p:.1%}", "过第 5 底注"), (f"{up:.1f}", "级，主力牌型"), (f"{h:.0%}", "用过隐者"), (f"{n:,}", "局")]) for n, c, up, p, w, h in some], 0.6, lambda x: f"{x:.0%}", "按打过第 2 底注时手里的钱分五堆，各通关几成", left=130, tick=(0, 0.2, 0.4, 0.6))
     base = (got.usual(NOW)[1] == 24).mean()
-    told = "，".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift)
-    end = "所以钱本身就值这么多，不全是开局顺。" if gift and all(a[0] > a[1] for _, _, a, _ in gift) else "差别不大，所以钱多主要是开局顺的结果，不是原因。"
+    told, save = "，".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift), got.thrifty(NOW)
+    end = f"所以钱本身就是原因，不只是开局顺：开局多 1 元，通关多 {gift[0][2][0] / gift[0][0]:.0f} 个百分点上下。" if gift and all(a[0] > a[1] for _, _, a, _ in gift) else "差别不大，所以钱多主要是开局顺的结果，不是原因。"
+    better, worse = [r for r in save if r[2][0] > r[2][1]], [r for r in save if r[2][0] < -r[2][1]]
+    verdict = f"{'、'.join(r[0] for r in better)}比照常好，所以现在前期花多了。" if better else "没有一种比照常好，所以它不是花多了：前期买的东西，值得上花掉的钱。" if len(worse) == len(save) else "看不出比照常好，所以谈不上花多了。"
     return f"""
 <h3 id="early">前两个底注攒下多少钱，后来差很多</h3>
 {figure("打过第 2 底注时手里的钱，和后来的通关率", f"过了第 2 底注的 {sum(r[0] for r in some):,} 局，按那时手里的钱从少到多平分成五堆。", chart, table(["手里的钱", "几局", "主力几级", "这时用过隐者的", "后来过第 5 底注", "通关"], [[f"平均 {c:.0f} 元", f"{n:,}", f"{up:.1f}", pct(h), pct(p), pct(w)] for n, c, up, p, w, h in some]))}
@@ -262,6 +264,7 @@ def EARLY_SAYS():
 <li><b>最穷的一堆通关 {pct(poor[4])}，最富的 {pct(rich[4])}。</b>不是因为钱多的等级也高：主力同样是 {v} 级，钱多的一半有 {pct(same[v][2])} 过第 5 底注，钱少的一半只有 {pct(same[v][1])}。</li>
 <li><b>差别多半来自隐者，有不少是手气。</b>前两个底注用上过隐者的，最穷的一堆只有 {pct(poor[5])}，最富的有 {pct(rich[5])}。</li>
 {f"<li><b>开局多给几元，真的会赢得更多吗？</b>钱多也可能只是开局顺，所以拿同样的 {got.GAMES:,} 个开局，一开始多给几元，别的不变。照常打 {pct(base, 1)}；{told}。{end}</li>" if gift else ""}
+{f"<li><b>那前两个底注是不是花多了？</b>让它省着花，再打一遍：" + "；".join(f"{k}，通关 {pct(q, 1)}（{say(a)}）" for k, q, a, _ in save) + f"。“不动利息”是花完以后每个盲注的利息不能变少。{verdict}</li>" if save else ""}
 </ul>"""
 
 

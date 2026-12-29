@@ -611,7 +611,7 @@ def frugal(x, logp, until, tiers):
     free = (x.item[..., MONEY.start + 1] <= 0) | (x.item[..., HERMIT] > 0)
     same = x.item[..., MONEY.start + 3] >= x.glob[:, TIER, None] - 1e-6
     early = (x.glob[:, ANTE_COLS].argmax(1) < until) & x.valid[:, LEAVE]
-    return logp.masked_fill(early[:, None] & ~(free | same & tiers[:, None]), -torch.inf)
+    return logp.masked_fill(early[:, None] & ~(free | same & (tiers[:, None] > 0)), -torch.inf)
 
 
 @torch.no_grad()

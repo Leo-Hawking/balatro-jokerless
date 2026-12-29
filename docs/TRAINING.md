@@ -16,11 +16,11 @@ How the Jokerless player is built, trained and measured, and where everything is
 | Three into one | One network taught by the vote of three trainings | 21.6% | 4.42 |
 | Boss practice | Trained on, with extra fights at a Boss's door | 24.9% | 4.51 |
 | Averaging | The same training three times, parameters averaged | 26.5% | 4.64 |
-<!--rounds-->
+| Continued, three more demonstrations | Free a slot before Blue Seals pay out, use held cards inside open packs, spend the money in the last shop | 29.2% | 4.72 |
 
 Every row played the same 4,096 openings, which no policy was trained on (`python -m training.studies.attribution ladder`). The error of a single win rate is about ±1.4 points.
 
-What raised the Boss pass rate between the second row and the version with averaging (`attribution lifts`): more Glass and Steel Cards 41%, vouchers for hand size, hands and discards 23%, better play with the same cards 18%, higher hand levels 8%. Levels still supply about 70% of the points in a hand; the first full-game version had already learned to raise them.
+What raised the Boss pass rate between the second row and the last (`attribution lifts`): more Glass and Steel Cards 48%, vouchers for hand size, hands and discards 23%, better play with the same cards 15%, higher hand levels 9%. Levels still supply about 70% of the points in a hand; the first full-game version had already learned to raise them.
 
 ## The player
 
@@ -44,7 +44,7 @@ Which cards a Tarot is used on is not learned directly. The play network's value
 
 ## One round
 
-About 75 minutes on an RTX 5060 Laptop. `START` is the run to continue from, a folder in `data/training/`.
+About 95 minutes on an RTX 5060 Laptop. `START` is the run to continue from, a folder in `data/training/`.
 
 ```bash
 python -m training.rounds go START r9 --seeds 201 202 203     # the result is saved as T8-r9-mean
@@ -53,11 +53,12 @@ python -m training.rounds tell mean0 r9                       # compare with ver
 
 | Step | Time | What it does |
 |---|---:|---|
-| Calibrate | 5 min | Shifts the value heads to the true win rates and saves `START-fit`. An averaged network plays better than its value head believes. Without this step the error is credited to whatever happens just before a blind, mostly "leave the shop" |
-| Train three times | 3 × 16 min | The options are in `RECIPE` in [rounds.py](../training/rounds.py); `--more "…"` adds others. `python -m training.joint --help` explains them all |
+| Calibrate | 10 min | Shifts the value heads to the true win rates and saves `START-fit`. An averaged network plays better than its value head believes. Without this step the error is credited to whatever happens just before a blind, mostly "leave the shop" |
+| Train three times | 3 × 24 min | The options are in `RECIPE` in [rounds.py](../training/rounds.py); `--more "…"` adds others. `python -m training.joint --help` explains them all |
 | Average | | Writes `T8-r9-mean` |
-| Exam | 11 min | 8,192 whole games. Every move is saved, so any question about them can be answered later without playing again |
+| Exam | 14 min | 8,192 whole games. Every move is saved, so any question about them can be answered later without playing again |
 
+- **Version 1 came from one such round:** start `T8-T8121-mean-main`, seeds 181 to 183, `--more "--last 12 --teach 12 --topic room"` for the demonstrations. A second round from version 1 with the same settings gave 28.3%, no further gain.
 - **After a crash, run the same command again.** Finished steps are skipped and a training continues from its last save.
 - **Use new `--seeds` every time.** Each value has its own openings.
 - **Copy `training/` before queueing long jobs,** and run the copy with `PYTHONPATH=<copy> BALATRO_ROOT=<worktree>`. Then the code can be edited meanwhile.
@@ -81,13 +82,16 @@ python -m training.rounds tell mean0 r9                       # compare with ver
 | `data/training/` | Not committed: runs, exams, saved games. Reports are in `data/training/reports/`, starting with `00-目录.html` |
 | `training-plan/` | Not committed: the first design notes. A few comments cite them by number, for example `training-plan 04b` |
 
-<!--model-->
+Version 1 is `data/training/T8-r1-mean-new/policy_66.pt`, one file of 4 MB with both networks and the settings they were trained with. `training.schools.pair("T8-r1-mean-new")` loads them.
 
 To watch it play: `python -m training.studies.watch` writes a web page with six recorded games; `python -m training.studies.live` plays in the real game, which opens windows on the desktop.
 
 ## Known weaknesses
 
+- Half of all games end before Ante 6. Antes 3 to 5 cost 36% of the openings, Antes 6 to 8 only 20%, and the last round improved only the later ones.
+- In 4 of 10 lost Boss fights the hand type it has levelled never comes together. A Flush fails in 20% of the fights, a Straight in 6%, because the deck is not turned into one suit far enough.
 - It settles on Straights or a Flush early and rarely changes to another plan.
 - It does not reshape the deck step by step: it uses a good deck but seldom builds one.
 - It has seen too few games with the very strongest cards to copy them many times.
-- The Flint, Violet Vessel, The Water and The Wall end the most games.
+- The Flint, Violet Vessel, The Water and The Wall cause 40% of the lost Boss fights.
+- It never buys Observatory, because planet cards are always used at once.

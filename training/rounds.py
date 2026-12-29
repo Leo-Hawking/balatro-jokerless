@@ -1,6 +1,6 @@
 """一轮一轮接着练：校准起点，三次独立训练，参数取平均，用同一批开局考试，和别的版本成对地比。
 
-    python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 75 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行
+    python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 95 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行
     python -m training.rounds exam 名目 运行名[,运行名,运行名]        # 只考试：8,192 局，写几个运行名就是一起投票；考过的不重考
     python -m training.rounds mean 新名字 运行名1 运行名2 运行名3     # 只取平均，存成一次运行
     python -m training.rounds tell 名目 名目 …                       # 各自的成绩，和第一个比多几个百分点
@@ -29,8 +29,8 @@ from .vote import merge
 
 OUT, HALF = DATA / "rounds", 8192
 UPDATES, KEEP = 22, 11  # 每次训练更新几次，每隔几次存一份好接着练
-RECIPE = (  # 第一版一直用的练法：全部动作都放开，1.5 倍曲线，每次更新 200 局普通开局、40 局送牌组、约 2,000 场从半路打的
-    f"--tarot 1 --standard 1 --spectral 1 --voucher 1 --skip 1 --goal 8 --curve exp1.5 --plans 1 --bonus 0 --practice 0 --recipe 3 --lam 0.9 --flow 1024 --brief 1 --dev pilot "
+RECIPE = (  # 第一版的练法：全部动作都放开，1.5 倍曲线，每次更新 200 局普通开局、40 局送牌组、约 2,000 场从半路打的
+    f"--tarot 1 --standard 1 --spectral 1 --voucher 1 --skip 1 --handy 1 --goal 8 --curve exp1.5 --plans 1 --bonus 0 --practice 0 --recipe 3 --lam 0.9 --flow 1024 --brief 1 --dev pilot "
     f"--updates {UPDATES} --check 1000 --save {KEEP} --first 0 --warm 4 --ramp 5 --lr 0.001 --shop_lr 0.001 --games 200 --gift 40 --drill door:1600,ante:400,blue:60"
 ).split()
 

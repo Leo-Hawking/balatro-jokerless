@@ -59,11 +59,11 @@ def test_go_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(rounds.subprocess, "run", fake)
     monkeypatch.setattr(rounds, "merge", lambda name, runs: merged.append((name, runs)))
     monkeypatch.setattr(rounds, "exam", lambda tag, runs: merged.append((tag, runs)))
-    assert rounds.go("T8-old-mean", "r9", [201, 202, 203], ["--handy", "1"]) == "T8-r9-mean"
+    assert rounds.go("T8-old-mean", "r9", [201, 202, 203], ["--last", "12"]) == "T8-r9-mean"
     trained = [c for c in calls if "--seed" in c]
     assert len(calls) == 6 and [c[c.index("--seed") + 1] for c in trained] == ["201", "201", "202", "202", "203"]
     assert [c[c.index("--resume") + 1] if "--resume" in c else "" for c in trained] == ["", "11", "", "", ""]
-    assert all(c[c.index("--start") + 1] == "T8-old-mean-fit" and c[c.index("--handy") + 1] == "1" for c in trained)
+    assert all(c[c.index("--start") + 1] == "T8-old-mean-fit" and c[c.index("--last") + 1] == "12" for c in trained)
     runs = [f"T8-oldmeanfit-s{k}-r9" for k in (201, 202, 203)]
     assert merged == [("T8-r9-mean", runs), ("r9", ["T8-r9-mean"])]
     assert len([*tmp_path.glob("*-broken-*")]) == 1
@@ -72,10 +72,10 @@ def test_go_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
 
 
 def test_recipe_is_what_the_trainer_understands():
-    """练法里的每个参数，training.joint 都认得，名目也都对。"""
+    """练法里的每个参数，training.joint 都认得，名目也都对；能做的动作全部放开，接着练才不会丢掉已经学会的。"""
     names, values = rounds.RECIPE[::2], rounds.RECIPE[1::2]
     cfg = rounds.Config(**{n[2:]: type(getattr(rounds.Config, n[2:]))(v) for n, v in zip(names, values)})
-    assert cfg.goods == 5 and cfg.updates == rounds.UPDATES and cfg.save == rounds.KEEP and len(cfg.drills) == 2060
+    assert cfg.goods == HANDY and cfg.updates == rounds.UPDATES and cfg.save == rounds.KEEP and len(cfg.drills) == 2060
 
 
 def test_one_round(tmp_path, monkeypatch, capsys):

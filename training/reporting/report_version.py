@@ -3,6 +3,9 @@
 只读存好的结果，几秒写完。数怎么来的见 studies/attribution.py（归因）和 rounds.py（一轮一轮的考试成绩）。
 """
 
+import re
+from pathlib import Path
+
 from .. import rounds
 from ..studies import attribution as got
 from ..studies import habits
@@ -122,16 +125,42 @@ def WITHOUT_SAYS(rows, base):
     return ""
 
 
+WHY = (  # 每个阶段卡在哪、靠什么解决，次序同 attribution.STAGES，最后一行是现在。出处是训练更新记录的一览和第 31 到 44 条
+    ("从头练一局都赢不了；出牌练满以后缺的是牌力", "先只练第一个小盲；商店也交给网络学；加塔罗牌，贴哪张往后看一步来挑"),
+    ("第 8 底注一次都到不了，赢了才给分就没有信号", "每过一个底注都给分，直接练完整的八个底注"),
+    ("自己不会改牌组，也不会用蓝封和死神", "一部分练习局开局就送改过的牌组；蓝封、死神的用法在开头示范，再慢慢撤掉"),
+    ("有些动作一直用规则定死", "放开优惠券、跳过盲注、卖星球牌，让它自己决定"),
+    ("走到后几个底注的局太少，后期学得不准", "多打普通开局；后面的底注给分更重，每个是前一个的 1.5 倍"),
+    ("同样的练法，三次训练能差 4.6 个百分点", "三次训练投票，再把投票的打法教给一个网络"),
+    ("还剩哪里能涨", "接着练，加上 Boss 门口的专项练习"),
+    ("单次训练学到的，被它自己的运气盖住", "同一个起点练三次，参数取平均"),
+)
+FAILED = (  # 试过、没有带来提高的
+    ("换成 Transformer，226 万个参数", "少过 0.23 ±0.17 个底注。网络看得更细，但每批牌局里可靠的信号没有变多"),
+    ("指定它一路改花色、改点数、删牌，还给奖励", "少过 0.19、0.28、0.08 个底注。撤掉奖励它就慢慢放弃"),
+    ("同花、同点数和主力分开练，再合起来", "普通开局没有差别，只在已经有超强牌的局面里多通关 7 个百分点"),
+    ("专练难的 Boss", "巨蟒多过 4.6 个百分点，其余看不出来，全部合起来 +0.5"),
+    ("每一步往后多试打几遍再选", "眼睛、燧石、巨蟒有用；全部决定平均下来是 0"),
+)
+
+
 def climb_part():
     rows = got.climbed(NOW)
     if len(rows) < 3:
         return '<h2 id="climb">一路上哪一步涨得最多</h2><p>（还在跑）</p>'
     chart = bars([(w, p, "--s1", [(f"{p:.1%}", "通关"), (f"{m:.2f}", "平均过几个底注")]) for w, _, p, m, _, _ in rows], 0.32, lambda v: f"{v:.0%}" if v in (0, 0.1, 0.2, 0.3) else f"{v:.1%}", "每个阶段练完的通关率", left=330, tick=(0, 0.1, 0.2, 0.3))
     data = [[w, str(k), pct(p, 1), f"{m:.2f}", d and say(d, 2) or "", q and say(q) or ""] for w, k, p, m, d, q in rows]
+    names, entries = [*got.STAGES, "三次训练取平均"], len(re.findall(r"^### \d+\.", (Path(__file__).parents[2] / "docs/TRAINING_LOG.md").read_text(), re.M))
+    told = [[w, *WHY[names.index(w)], pct(p, 1), q and say(q) or ""] for w, _, p, _, _, q in rows]
     return f"""
 <h2 id="climb">一路上哪一步涨得最多</h2>
 {figure("每个阶段练完，通关率到了多少", f"全部重打同样的 {got.GAMES:,} 个开局，所以能直接比。一个阶段练过几次的，几次平分这些开局。", chart, table(["阶段", "几次训练", "通关", "平均过几个底注", "比上一阶段多过", "通关多几个百分点"], data))}
 {CLIMB_SAYS(rows)}
+<h3>每个阶段卡在哪，靠什么解决</h3>
+{table(["阶段", "卡在哪", "靠什么解决", "通关", "多通关，百分点"], told, True)}
+<h3>试过、没有带来提高的</h3>
+{table(["试了什么", "结果"], [[*r] for r in FAILED], True)}
+<p>全部经过在<b>训练更新记录</b>（docs/TRAINING_LOG.md）里，一条一个瓶颈，现在有 {entries} 条。</p>
 """
 
 

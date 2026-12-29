@@ -13,9 +13,11 @@ from balatro_rl import Env  # noqa: E402
 import training.ante_two  # noqa: E402
 import training.vote  # noqa: E402
 from training import rounds  # noqa: E402
+from training.crew import Crew  # noqa: E402
 from training.encoding import DEVICE  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.rewards import worths  # noqa: E402
+from training.runner import HANDY  # noqa: E402
 from training.shopnet import ShopNet  # noqa: E402
 from training.splits import CONFIRM11, TEST  # noqa: E402
 
@@ -77,12 +79,14 @@ def test_recipe_is_what_the_trainer_understands():
 
 
 def test_one_round(tmp_path, monkeypatch, capsys):
-    """三份小网络取平均，考 6 局：存下的动作照着走一遍，走到的地方和记的一样；再考一次不重打；汇总里的差和手算的一样。"""
+    """三份小网络取平均，考 6 局：练的时候能做的动作考试时也都放开；存下的动作照着走一遍，走到的地方和记的一样；再考一次不重打；汇总里的差和手算的一样。"""
     for module in (training.ante_two, training.vote):
         monkeypatch.setattr(module, "DATA", tmp_path)
     monkeypatch.setattr(rounds, "OUT", tmp_path / "rounds")
     monkeypatch.setattr(rounds, "HALF", 6)
-    config, runs = dict(goal=8, draws=1, tarot=1, standard=1, spectral=1, voucher=1, skip=1, ban=""), []
+    config, runs = dict(goal=8, draws=1, tarot=1, standard=1, spectral=1, voucher=1, skip=1, handy=1, ban=""), []
+    levels, start = set(), Crew.start
+    monkeypatch.setattr(Crew, "start", lambda self, games, *more: (levels.update(int(g[4]) for g in games), start(self, games, *more))[1])
     for k in range(3):
         torch.manual_seed(k)
         play, shop = PlayNet(goal=8).to(DEVICE), ShopNet(goal=8).to(DEVICE)
@@ -107,6 +111,7 @@ def test_one_round(tmp_path, monkeypatch, capsys):
             for a in log:
                 passed += sum(e[0] == "blind_defeated" for e in env.step(a)[2])
             assert not env.legal_actions() and passed <= far < 24
+    assert levels == {HANDY}
     before = rounds.path("one").stat().st_mtime_ns
     rounds.exam("one", ["T8-tiny-mean"])
     assert rounds.path("one").stat().st_mtime_ns == before

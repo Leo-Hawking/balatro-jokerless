@@ -257,7 +257,7 @@ def ladder(games=GAMES):
             continue
         begun, logs, stage, each = time.time(), [], [], np.array_split(np.arange(games), len(runs))
         for run, mine in zip(runs, each):
-            got = play_out(run, 0, [roots[i] for i in mine], workers=8, most=9)
+            got = play_out(run, 0, [roots[i] for i in mine], workers=8)
             logs, stage = logs + got[0], stage + got[1].tolist()
         f.with_name(f"ladder-{n}-logs.pkl.gz").write_bytes(gzip.compress(pickle.dumps(logs), 4))
         np.savez_compressed(f, stage=np.array(stage), root=np.array(roots), what=what, runs=np.array(runs))

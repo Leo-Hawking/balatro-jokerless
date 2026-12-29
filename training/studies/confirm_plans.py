@@ -33,7 +33,7 @@ from ..crew import Crew, drive
 from ..encoding import SLOTS
 from ..plans import NAMES
 from ..replay import goods, item_of, network, store
-from ..runner import PLANET_HAND
+from ..runner import HANDY, PLANET_HAND
 from ..splits import CONFIRM7
 from ..tarot import decide
 from ..text import table
@@ -59,8 +59,8 @@ def cases(seed):
 
 
 @torch.no_grad()
-def play_out(run, plan, roots, workers=6, most=5, decks=None, rules=(lambda x, act, ids: act, lambda x, kind: kind), block=12288, nets=None):
-    """返回每局的动作记录、打过的盲注数、牌组最后按指定打法改到几成。plan、most 可以每局给一个；decks 给了的话，每局开局送一副改过的牌组；
+def play_out(run, plan, roots, workers=6, most=HANDY, decks=None, rules=(lambda x, act, ids: act, lambda x, kind: kind), block=12288, nets=None):
+    """返回每局的动作记录、打过的盲注数、牌组最后按指定打法改到几成。plan、most 可以每局给一个，most 是商店最多开放到第几档，不写就和训练时一样；decks 给了的话，每局开局送一副改过的牌组；
     rules 是两个函数，(网络输入, 选了第几格, 局号) 和 (网络输入, 出弃用哪一种)，可以改掉商店里、战斗中的选择；nets 给了的话，用这两个网络代替 run 自己的，见 vote。同一个策略的各种打法尽量一次打完：每一步的开销大半是固定的，一起打的局越多越省时间。"""
     (play, shop), stock, (buy, use) = nets or (network(run), store(run, raw=True)), goods(run), rules
     each = lambda x: x if isinstance(x, list) else [x] * len(roots)

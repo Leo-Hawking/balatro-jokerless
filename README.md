@@ -3,7 +3,7 @@
 A simulator for Balatro's Jokerless challenge, and a player that learned the game in it. The goal is to beat Ante 8 as often as possible.
 
 - **Simulator**: written in Rust with a Python interface. Its rules have been compared step by step with the original game, version 1.0.1o-FULL. Complete, tagged `v1.0`.
-- **Player**: two small neural networks, one for hands and one for the shop, trained by reinforcement learning. <!--score-->
+- **Player**: two small neural networks, one for hands and one for the shop, trained by reinforcement learning. Version 1 wins 28.5% of its games.
 
 ## Which document to read
 

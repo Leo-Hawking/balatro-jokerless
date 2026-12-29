@@ -26,6 +26,7 @@ more = lambda v, k=1: f"{v[0]:.{k}f} ±{v[1]:.{k}f}"  # 前面已经写了“多
 part = lambda v: f"{v:.0%}".replace("-0%", "0%")
 go = lambda key, words="细看": f'<a href="#{key}">{words}</a>'
 fan = lambda v: f"{v:.1f} 番"
+wide = lambda won: 196 * (won.mean() * (1 - won.mean()) / len(won)) ** 0.5  # 一个通关率自己的误差，百分点
 pieces = lambda names: [(n, f"var({c})", "var(--ink)" if c in ("--s4", "--s5") else "#fff") for n, c in names.items()]
 
 
@@ -34,12 +35,13 @@ def look_part():
     x, rows, wins = got.factors(NOW), got.lifted(NOW), [r[2] for r in got.climbed(NOW)]
     share, lost, gone = rows[0][2], got.misses(NOW), got.taken(NOW)
     best = sorted(share, key=lambda k: -share[k][0])
+    final = rounds.stage(NOW, rounds.path(NOW, True).exists()) == 24
     return f"""
-<p>你问：胜率提到现在，贡献最大的逻辑是什么。这其实是两个问题，答案不一样。</p>
+<p><b>第一版通关 {pct(final.mean(), 1)}</b>（{len(final):,} 个没用过的开局，误差 ±{wide(final):.1f}）。你问：胜率提到现在，贡献最大的逻辑是什么。这其实是两个问题，答案不一样。</p>
 <ul>
 <li><b>现在靠什么赢：主力牌型的等级。</b>打过第 8 底注 Boss 的那一手，得分的 {x['times']['牌型等级'] / x['all']:.0%} 来自等级，{x['times']['玻璃牌'] / x['all']:.0%} 来自玻璃牌，{x['times']['钢铁牌'] / x['all']:.0%} 来自钢铁牌。{go("hand")}</li>
 <li><b>一路上靠什么涨：玻璃牌和钢铁牌。</b>升级，第一个完整打八个底注的版本就会了，那时只通关 {pct(wins[1], 1)}。从那时到现在，Boss 过关率多出来的部分，{part(share[best[0]][0])} 来自玻璃牌和钢铁牌，{part(share['手牌、出牌、弃牌更多'][0])} 来自加手牌、出牌、弃牌的优惠券，{part(share[got.BETTER][0])} 是同样的牌打得更好，等级只占 {part(share['等级'][0])}。{go("lift")}</li>
-<li><b>训练上最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
+<li><b>训练上最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个、再接着练，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
 {TRAIN_SHORT()}
 {f"<li><b>拿走哪样最伤：</b>{WITHOUT_SHORT(gone)}{go('without')}</li>" if gone else ""}
 <li><b>还输在哪：</b>第 3 底注以后没过的 Boss 战，{lost['all'][1]:.0%} 是整场都没凑出主力牌型。凑出来的过 {lost['met'][0]:.0%}，没凑出的只过 {lost['met'][1]:.0%}。{go("miss")}</li>
@@ -171,7 +173,7 @@ def ODDS_SAYS(x):
     return f"""
 <h3>没凑出来，是手气差还是弃错了牌</h3>
 <p><b>不是弃错了。</b>我从这些没凑出、又输掉的 Boss 门口重新洗牌，每场再打 {odds.REPEATS} 遍，有 {bad['passed'][0][0]:.0f}% 能过，所以一多半是手气。其余的 Boss 战这样重打，过 {rest['passed'][0][0]:.0f}%，剩下的差距来自牌组和 Boss 的限制。</p>
-<p>再把它的弃法换掉：每次算好概率，留下最容易凑成主力牌型的那几张。凑出来的多了 {gap['formed'][0]:.1f} ±{gap['formed'][1]:.1f} 个百分点，过关的却{'多' if gap['passed'][0] > 0 else '少'}了 {abs(gap['passed'][0]):.1f} ±{gap['passed'][1]:.1f} 个。所以它弃牌时考虑的不只是凑主力，而且考虑得对。要少输这一种，得让牌组更好凑、手牌和弃牌更多，不是弃得更准。</p>
+<p>再把它的弃法换掉：每次算好概率，留下最容易凑成主力牌型的那几张。全部 Boss 战合起来，凑出来的多了 {gap['formed'][0]:.1f} ±{gap['formed'][1]:.1f} 个百分点，过关的却{'多' if gap['passed'][0] > 0 else '少'}了 {abs(gap['passed'][0]):.1f} ±{gap['passed'][1]:.1f} 个。所以它弃牌时考虑的不只是凑主力，而且考虑得对。要少输这一种，得让牌组更好凑、手牌和弃牌更多，不是弃得更准。</p>
 {fold("重新洗牌再打的数", table(["从门口重打的 Boss 战", "几场", "它自己弃，凑出主力", "算概率弃，凑出主力", "它自己弃，过了", "算概率弃，过了", "第一次弃牌：它那样弃，凑成的机会", "最好的弃法"], rows))}
 """
 
@@ -233,7 +235,7 @@ def climb_part():
     told = [[w, *WHY[names.index(w)], pct(p, 1), q and say(q) or ""] for w, _, p, _, _, q in rows]
     return f"""
 <h2 id="climb">一路上哪一步涨得最多</h2>
-{figure("每个阶段练完，通关率到了多少", f"全部重打同样的 {got.GAMES:,} 个开局，所以能直接比。一个阶段练过几次的，几次平分这些开局。", chart, table(["阶段", "几次训练", "通关", "平均过几个底注", "比上一阶段多过", "通关多几个百分点"], data))}
+{figure("每个阶段练完，通关率到了多少", f"全部重打同样的 {got.GAMES:,} 个开局，所以能直接比。一个阶段练过几次的，几次平分这些开局。最后一条在没用过的开局上是 {pct((rounds.stage(NOW, rounds.path(NOW, True).exists()) == 24).mean(), 1)}。", chart, table(["阶段", "几次训练", "通关", "平均过几个底注", "比上一阶段多过", "通关多几个百分点"], data))}
 {CLIMB_SAYS(rows)}
 <h3>每个阶段卡在哪，靠什么解决</h3>
 {table(["阶段", "卡在哪", "靠什么解决", "通关", "多通关，百分点"], told, True)}
@@ -251,8 +253,8 @@ def CLIMB_SAYS(rows):
     return f"""
 <ul>
 <li><b>前半段靠放开更多能做的事，再教它怎么用。</b>{pct(win[1], 1)} → {pct(win[3], 1)}。开放标准包、幻灵包，示范蓝封和死神，多 {more(gain[2])} 个百分点；开放优惠券和跳过盲注，多 {more(gain[3])}。</li>
-<li><b>后半段靠把几次训练合成一个。</b>{pct(win[4], 1)} → {pct(win[7], 1)}。能做的事没有变多，只是把三次训练的投票教给一个网络，就多 {more(gain[5])}。单次训练学到的有一部分是它自己的运气，合起来才去得掉。</li>
-<li><b>涨的全在第 3 底注以后。</b>过第 2 底注的，一直在 {min(second):.0%} 到 {max(second):.0%} 之间。</li>
+<li><b>后半段靠把几次训练合成一个，再接着练。</b>{pct(win[4], 1)} → {pct(win[7], 1)}，能做的事没有变多。把三次训练的投票教给一个网络，多 {more(gain[5])}；从它接着练，多 {more(gain[6])}；同样的再练三次取平均，多 {more(gain[7])}。单次训练学到的有一部分是它自己的运气，合起来才去得掉。</li>
+<li><b>涨的全在第 3 底注以后。</b>过第 2 底注的，各阶段在 {min(second):.0%} 到 {max(second):.0%} 之间，没有越来越高。</li>
 </ul>
 """
 
@@ -297,7 +299,7 @@ def train_part():
     if len(names) < 2:
         return '<h2 id="train">接着又练了几轮</h2><p>（还在跑）</p>'
     ends = {k: rounds.stage(k) for k in names}
-    base, wide = ends["mean0"] == 24, lambda x: 196 * (x.mean() * (1 - x.mean()) / len(x)) ** 0.5
+    base = ends["mean0"] == 24
     gain = {k: (rounds.versus(e == 24, base), rounds.versus(e // 3, ends["mean0"] // 3, 1)) for k, e in ends.items() if k != "mean0"}
     marks = [(ROUNDS[k][0], [(v[0], "--s1" if v[0] - v[1] > 0 else "--s0", False)], (v[0] - v[1], v[0] + v[1], "--s1" if v[0] - v[1] > 0 else "--s0"), [(f"{(ends[k] == 24).mean():.1%}", "通关"), (say(v), "个百分点"), (say(far, 2), "个底注")]) for k, (v, far) in gain.items()]
     low, high = min(0, *(m[2][0] for m in marks)), max(m[2][1] for m in marks)
@@ -309,6 +311,24 @@ def train_part():
 {TRAIN_SAYS(ends, gain, counts)}
 {figure("比开练之前多通关几个百分点", f"每个版本考同样的 {len(base):,} 个开局。开练之前通关 {pct(base.mean(), 1)} ±{wide(base):.1f}。横线是 95% 误差，灰的是误差里含零。", dots(marks, ticks[0], ticks[-1], ticks, lambda v: minus(f"{v:+d}") if v else "0", "每个版本比开练之前多通关几个百分点", left=250, step=36, mark=(0, "开练之前")), table(["版本", "怎么来的", "通关", "多通关，百分点", "多过几个底注"], [[ROUNDS[k][0], ROUNDS[k][1], pct((e == 24).mean(), 1), *((say(gain[k][0]), say(gain[k][1], 2)) if k in gain else ("", ""))] for k, e in ends.items()], True))}
 {fold("教的几样学会了没有：一局平均几次", table(["", *(ROUNDS[k][0] for k in names)], rows, True))}
+{FRESH()}
+"""
+
+
+def FRESH():
+    """换没用过的开局，再考一次。"""
+    names = [(k, zh) for k, zh in (("mean0", "这次开练之前"), (NOW, "第一版：乙的三次训练取平均"), (f"{NOW}-vote", "乙的三次训练，三个网络投票")) if rounds.path(k, True).exists()]
+    if len(names) < 2:
+        return ""
+    ends = {k: rounds.stage(k, True) for k, _ in names}
+    base, new = ends["mean0"], ends[NOW]
+    (win, off), used = rounds.versus(new == 24, base == 24), (rounds.stage(NOW) == 24).mean()
+    vote = ends.get(f"{NOW}-vote")
+    rows = [[zh, pct((ends[k] == 24).mean(), 1), f"{(ends[k] // 3).mean():.2f}", *((say(rounds.versus(ends[k] == 24, base == 24)), say(rounds.versus(ends[k] // 3, base // 3, 1), 2)) if k != "mean0" else ("", ""))] for k, zh in names]
+    return f"""
+<h3>换没用过的开局，再考一次</h3>
+<p>乙是从几个版本里挑出来的，挑中的成绩容易偏高。所以换 {len(new):,} 个从没用过的开局再考一次，以这次为准：通关 {pct((new == 24).mean(), 1)}，比开练之前多 {more((win, off))} 个百分点，{"误差不含零，涨是真的" if win > off else "误差含零，还不能说涨了"}。挑的时候量到的是 {pct(used, 1)}。{f"乙的三次训练不取平均、留着三个网络投票，通关 {pct((vote == 24).mean(), 1)}，比取平均多 {say(rounds.versus(vote == 24, new == 24))} 个百分点，每一步要多算两遍。" if vote is not None else ""}</p>
+{table(["版本", "通关", "平均过几个底注", "比开练之前多通关，百分点", "多过几个底注"], rows)}
 """
 
 

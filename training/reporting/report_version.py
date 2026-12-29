@@ -6,22 +6,45 @@
 import re
 from pathlib import Path
 
+import numpy as np
+
 from .. import rounds
 from ..studies import attribution as got
-from ..studies import habits, odds
+from ..studies import habits, nextstep, odds
 from ..studies.study import boss_name
 from . import reports
 from .charts import bars, columns, dots, figure, fold, legend, page, stack, table
 from .report_schools import minus, pct
 
 TITLE = "第一版总结，通关率从哪来"
-NOW = "mean0"  # 归因量的是哪个版本
+NOW = "r1-new"  # 归因量的是哪个版本
 COLOR = {"牌型等级": "--s1", "玻璃牌": "--s2", "钢铁牌": "--s3", "别的强化": "--s4", "闪箔、镭射、多彩": "--s5", "红封": "--s7"}
 ORDER = [*COLOR]
 LEVEL_COLOR = {"天体包": "--s1", "货架上的星球牌": "--s2", "蓝封": "--s3", "女祭司、愚者": "--s4", "跳过盲注的标签": "--s5"}
 say = lambda v, k=1: f"{minus(f'{v[0]:+.{k}f}')} ±{v[1]:.{k}f}"
+more = lambda v, k=1: f"{v[0]:.{k}f} ±{v[1]:.{k}f}"  # 前面已经写了“多”，不再带加号
+part = lambda v: f"{v:.0%}".replace("-0%", "0%")
+go = lambda key, words="细看": f'<a href="#{key}">{words}</a>'
 fan = lambda v: f"{v:.1f} 番"
 pieces = lambda names: [(n, f"var({c})", "var(--ink)" if c in ("--s4", "--s5") else "#fff") for n, c in names.items()]
+
+
+def look_part():
+    """开头：你问的，各用一两句回答。"""
+    x, rows, wins = got.factors(NOW), got.lifted(NOW), [r[2] for r in got.climbed(NOW)]
+    share, lost, gone = rows[0][2], got.misses(NOW), got.taken(NOW)
+    best = sorted(share, key=lambda k: -share[k][0])
+    return f"""
+<p>你问：胜率提到现在，贡献最大的逻辑是什么。这其实是两个问题，答案不一样。</p>
+<ul>
+<li><b>现在靠什么赢：主力牌型的等级。</b>打过第 8 底注 Boss 的那一手，得分的 {x['times']['牌型等级'] / x['all']:.0%} 来自等级，{x['times']['玻璃牌'] / x['all']:.0%} 来自玻璃牌，{x['times']['钢铁牌'] / x['all']:.0%} 来自钢铁牌。{go("hand")}</li>
+<li><b>一路上靠什么涨：玻璃牌和钢铁牌。</b>升级，第一个完整打八个底注的版本就会了，那时只通关 {pct(wins[1], 1)}。从那时到现在，Boss 过关率多出来的部分，{part(share[best[0]][0])} 来自玻璃牌和钢铁牌，{part(share['手牌、出牌、弃牌更多'][0])} 来自加手牌、出牌、弃牌的优惠券，{part(share[got.BETTER][0])} 是同样的牌打得更好，等级只占 {part(share['等级'][0])}。{go("lift")}</li>
+<li><b>训练上最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
+{TRAIN_SHORT()}
+{f"<li><b>拿走哪样最伤：</b>{WITHOUT_SHORT(gone)}{go('without')}</li>" if gone else ""}
+<li><b>还输在哪：</b>第 3 底注以后没过的 Boss 战，{lost['all'][1]:.0%} 是整场都没凑出主力牌型。凑出来的过 {lost['met'][0]:.0%}，没凑出的只过 {lost['met'][1]:.0%}。{go("miss")}</li>
+</ul>
+"""
 
 
 def hand_part():
@@ -35,19 +58,19 @@ def hand_part():
     kinds = "，".join(f"{dict(Straight='顺子', Flush='同花').get(k, k)} {v:.0%}" for k, v in [*x["kinds"].items()][:2])
     source = [(zh, [max(v["from"][k], 0) for k in LEVEL_COLOR], []) for zh, v in some]
     most = max(sum(r[1]) for r in source)
-    deck = x["cards"]
+    deck, seen = x["cards"], got.offers(NOW)
     made = "".join(f"<li><b>{zh} {deck[m][0]:.1f} 张。</b>" + "，".join(f"{k} {v:.1f}" for k, v in deck[m][1].items() if v >= 0.05) + "。</li>" for m, zh in (("m_glass", "玻璃牌"), ("m_steel", "钢铁牌"), ("Blue", "带蓝封的牌")))
     return f"""
 <h2 id="hand">一手牌的分，是怎么乘出来的</h2>
 <p>我把 {len(rounds.stage(NOW)):,} 局逐步重放，找出每个 Boss 得分最高的那一手，一样一样拿掉，看分少多少。翻一番就是乘 2，番数可以相加，所以能分出各占多少。第 8 底注过关的那一手，{kinds}。</p>
 {figure("最高一手比裸牌翻几番", "裸牌是同样几张牌、1 级、没有任何强化。条越长，分越高。", stack(rows, pieces(COLOR), "Boss 最高一手的分由哪几样东西乘出来", left=150, top=top, fmt=lambda v: f"{v:.1f}", total=fan), table(["Boss", "几场", "等级", "裸牌几分", "最后几分", *ORDER], data), legend([(n, c) for n, c in COLOR.items()]))}
 <ul>
-<li><b>等级占 {x['times']['牌型等级'] / x['all']:.0%}。</b>升一级同时加筹码和倍率，两样相乘，所以分大约按等级的平方涨。它在每个底注都占七成以上。</li>
+<li><b>等级占 {x['times']['牌型等级'] / x['all']:.0%}。</b>升一级同时加筹码和倍率，两样相乘，所以分大约按等级的平方涨。第 2、5、8 底注都是它占得最多，{min(v['times']['牌型等级'] / v['all'] for _, v in some[:3]):.0%} 到 {max(v['times']['牌型等级'] / v['all'] for _, v in some[:3]):.0%}。</li>
 <li><b>玻璃牌占 {x['times']['玻璃牌'] / x['all']:.0%}，到后期才起作用。</b>打出一张就翻一番；第 2 底注只占 {some[0][1]['times']['玻璃牌'] / some[0][1]['all']:.0%}。</li>
 <li><b>钢铁牌占 {x['times']['钢铁牌'] / x['all']:.0%}。</b>每张留在手里乘 1.5。</li>
 </ul>
 {figure("主力牌型的等级是从哪来的", "同样这几堆局，升的级数各来自哪里。", stack(source, pieces(LEVEL_COLOR), "主力牌型的等级从哪几处升上来", left=150, top=most, fmt=lambda v: f"{v:.1f}", total=lambda v: f"{v:.1f} 级"), table(["Boss", *LEVEL_COLOR], [[zh, *(f"{v:.2f}" for v in r)] for zh, r, _ in source]), legend([(n, c) for n, c in LEVEL_COLOR.items()]))}
-<p>除了主力牌型，别的牌型也升了 {sum(x['others'].values()):.0f} 级，占全部的 {sum(x['others'].values()) / (sum(x['others'].values()) + sum(x['from'].values())):.0%}，用不上。其中 {x['others']['天体包']:.1f} 级来自天体包：包里没有主力的星球牌，只好拿一张别的。</p>
+<p>除了主力牌型，别的牌型也升了 {sum(x['others'].values()):.0f} 级，占全部的 {sum(x['others'].values()) / (sum(x['others'].values()) + sum(x['from'].values())):.0%}，用不上。其中 {x['others']['天体包']:.1f} 级来自天体包：主力升到 5 级以后，拆开的包里只有 {seen['包里有主力']:.0%} 有主力的星球牌，有的时候它 {seen['拿了主力']:.0%} 会拿，没有就只好拿别的。</p>
 <p>过关的牌组平均 {x['size']:.0f} 张，几种关键牌的来源（平均每局做过几张，玻璃会碎，所以加起来比剩下的多）：</p>
 <ul>{made}</ul>
 """
@@ -59,21 +82,22 @@ def lift_part():
     if not rows:
         return ""
     (_, _, share, passed), steps = rows[0], rows[1:]
-    old, new = (got.homes(f, 5) for f in ("ladder-1", NOW))
-    first, last = (got.homes(f, 8) for f in ("ladder-1", NOW))
+    old, gift, mean, new = (got.homes(f, 5) for f in ("ladder-1", "ladder-2", "mean0", NOW))
+    first, last, seen = got.homes("ladder-1", 8), got.homes(NOW, 8), got.offers(NOW)["优惠券"]
+    buys = [seen[v][1][1] for v in ("v_paint_brush", "v_grabber", "v_wasteful")]
     wins = [x[2] for x in got.climbed(NOW)]
     level = got.alike(NOW)
     order = sorted(share, key=lambda k: -share[k][0])
-    chart = bars([(k, share[k][0], "--s1", [(f"{share[k][0]:.0%} ±{100 * share[k][1]:.0f}", "占涨幅")]) for k in order], 0.5, lambda v: f"{v:.0%}", "过关率涨的部分来自哪里", left=210, tick=(0, 0.1, 0.2, 0.3, 0.4))
-    heads = ["", f"整条路：{pct(wins[1], 1)} → {pct(wins[-1], 1)}", f"送牌组、示范、开包：{pct(wins[1], 1)} → {pct(wins[2], 1)}", f"优惠券、跳过盲注：{pct(wins[2], 1)} → {pct(wins[3], 1)}", f"几次训练合起来：{pct(wins[4], 1)} → {pct(wins[-1], 1)}"]
+    chart = bars([(k, share[k][0], "--s1", [(f"{part(share[k][0])} ±{100 * share[k][1]:.0f}", "占涨幅")]) for k in order], 0.5, part, "过关率涨的部分来自哪里", left=210, tick=(0, 0.1, 0.2, 0.3, 0.4))
+    heads = ["", f"整条路：{pct(wins[1], 1)} → {pct(wins[-1], 1)}", f"送牌组、示范、开包：{pct(wins[1], 1)} → {pct(wins[2], 1)}", f"优惠券、跳过盲注：{pct(wins[2], 1)} → {pct(wins[3], 1)}", f"几次训练合起来：{pct(wins[4], 1)} → {pct(wins[7], 1)}"]
     data = [[k, *(minus(f"{x[2][k][0]:.0%} ±{100 * x[2][k][1]:.0f}") for x in rows)] for k in order]
     return f"""
 <h2 id="lift">从 {pct(wins[1], 1)} 到 {pct(wins[-1], 1)}，涨的是什么</h2>
 <p>第一个完整打八个底注的版本，在同样这批开局上只通关 {pct(wins[1], 1)}。从那时到现在，第 8 底注的 Boss 过关率从 {passed[-1][0]:.0%} 涨到 {passed[-1][1]:.0%}，第 5 底注从 {passed[2][0]:.0%} 涨到 {passed[2][1]:.0%}。我把各阶段的 Boss 战放在一起，算出每样家底对过关有多大用处，再看每样多了多少。</p>
 {figure("Boss 过关率涨的部分，各来自哪里", "第 3 到第 8 底注平均。每一列、每一根条都是占几成，加起来是十成。", chart, table(heads, data))}
 <ul>
-<li><b>玻璃牌和钢铁牌占 {share['玻璃牌、钢铁牌'][0]:.0%}，最多。</b>走到第 5 底注的 Boss 面前，玻璃牌从 {old['n_m_glass']:.1f} 张到 {new['n_m_glass']:.1f} 张，钢铁牌从 {old['n_m_steel']:.1f} 张到 {new['n_m_steel']:.1f} 张。几乎都是一步涨上来的：开局送改过的牌组、示范死神抄牌、开放标准包和幻灵包。</li>
-<li><b>优惠券占 {share['手牌、出牌、弃牌更多'][0]:.0%}。</b>走到第 8 底注时，手牌上限平均 {last['room']:.1f} 张，出牌 {last['tries']:.1f} 次，弃牌 {last['tosses']:.1f} 次；没有优惠券的时候固定是 {first['room']:.0f}、{first['tries']:.0f}、{first['tosses']:.0f}。</li>
+<li><b>玻璃牌和钢铁牌占 {share['玻璃牌、钢铁牌'][0]:.0%}，最多。</b>走到第 5 底注的 Boss 面前，原来有 {old['n_m_glass']:.1f} 张玻璃牌、{old['n_m_steel']:.1f} 张钢铁牌。开局送改过的牌组、示范死神抄牌、开放标准包和幻灵包，这一步涨到 {gift['n_m_glass']:.1f} 和 {gift['n_m_steel']:.1f} 张。{f"这次加上拆包时用手里的牌，玻璃牌又从 {mean['n_m_glass']:.1f} 张涨到 {new['n_m_glass']:.1f} 张。" if new['n_m_glass'] - mean['n_m_glass'] > 0.2 else ""}</li>
+<li><b>优惠券占 {share['手牌、出牌、弃牌更多'][0]:.0%}。</b>走到第 8 底注时，手牌上限平均 {last['room']:.1f} 张，出牌 {last['tries']:.1f} 次，弃牌 {last['tosses']:.1f} 次；没有优惠券的时候固定是 {first['room']:.0f}、{first['tries']:.0f}、{first['tosses']:.0f}。这条路快走满了：第 3 底注以后，加手牌、出牌、弃牌的券，买得起就有 {min(buys):.0%} 到 {max(buys):.0%} 会买。</li>
 <li><b>家底一样、打得更好，占 {share[got.BETTER][0]:.0%}。</b>主要来自把几次训练合起来：投票教给一个网络、接着练、取平均。</li>
 <li><b>等级只占 {share['等级'][0]:.0%}。</b>得分的大头是它（见下一节），但第一个完整的版本就会升级了：第 5 底注 {old['most']:.1f} 级，现在 {new['most']:.1f} 级。等级一样时也更能过关：同样 18 到 21 级，第 8 底注的 Boss 以前过 {level[0][2]:.0%}，现在过 {level[-1][2]:.0%}。</li>
 </ul>
@@ -156,7 +180,7 @@ def without_part():
     rows = got.taken(NOW)
     if not rows:
         return '<h2 id="without">拿走一样，通关率掉多少</h2><p>（还在跑）</p>'
-    base = (rounds.stage(NOW)[: got.GAMES] == 24).mean()
+    base = (got.usual(NOW)[1] == 24).mean()
     low = min(a[0] - a[1] for _, _, a, _ in rows)
     ticks = [*range(int(low // 5) * 5, 6, 5)]
     marks = [(k, [(a[0], "--s1" if a[0] + a[1] < 0 else "--s0", False)], (a[0] - a[1], a[0] + a[1], "--s1" if a[0] + a[1] < 0 else "--s0"), [(f"{p:.1%}", "通关"), (say(a), "个百分点"), (say(b, 2), "个底注")]) for k, p, a, b in rows]
@@ -171,7 +195,7 @@ def WITHOUT_SAYS(rows, base):
     return ""
 
 
-WHY = (  # 每个阶段卡在哪、靠什么解决，次序同 attribution.STAGES，最后一行是现在。出处是训练更新记录的一览和第 31 到 44 条
+WHY = (  # 每个阶段卡在哪、靠什么解决，次序同 attribution.ways。出处是训练更新记录的一览和第 31 到 44 条
     ("从头练一局都赢不了；出牌练满以后缺的是牌力", "先只练第一个小盲；商店也交给网络学；加塔罗牌，贴哪张往后看一步来挑"),
     ("第 8 底注一次都到不了，赢了才给分就没有信号", "每过一个底注都给分，直接练完整的八个底注"),
     ("自己不会改牌组，也不会用蓝封和死神", "一部分练习局开局就送改过的牌组；蓝封、死神的用法在开头示范，再慢慢撤掉"),
@@ -180,6 +204,7 @@ WHY = (  # 每个阶段卡在哪、靠什么解决，次序同 attribution.STAGE
     ("同样的练法，三次训练能差 4.6 个百分点", "三次训练投票，再把投票的打法教给一个网络"),
     ("还剩哪里能涨", "接着练，加上 Boss 门口的专项练习"),
     ("单次训练学到的，被它自己的运气盖住", "同一个起点练三次，参数取平均"),
+    ("蓝封给的星球放不下就丢了；包里有死神时想不到先贴再抄；最后一家店留着钱没花", "开头示范这三样，再慢慢撤掉；估价改成往后看两步，开练前先校准"),
 )
 FAILED = (  # 试过、没有带来提高的
     ("换成 Transformer，226 万个参数", "少过 0.23 ±0.17 个底注。网络看得更细，但每批牌局里可靠的信号没有变多"),
@@ -196,7 +221,7 @@ def climb_part():
         return '<h2 id="climb">一路上哪一步涨得最多</h2><p>（还在跑）</p>'
     chart = bars([(w, p, "--s1", [(f"{p:.1%}", "通关"), (f"{m:.2f}", "平均过几个底注")]) for w, _, p, m, _, _ in rows], 0.32, lambda v: f"{v:.0%}" if v in (0, 0.1, 0.2, 0.3) else f"{v:.1%}", "每个阶段练完的通关率", left=330, tick=(0, 0.1, 0.2, 0.3))
     data = [[w, str(k), pct(p, 1), f"{m:.2f}", d and say(d, 2) or "", q and say(q) or ""] for w, k, p, m, d, q in rows]
-    names, entries = [*got.STAGES, "三次训练取平均"], len(re.findall(r"^### \d+\.", (Path(__file__).parents[2] / "docs/TRAINING_LOG.md").read_text(), re.M))
+    names, entries = [w for w, *_ in got.ways("")], len(re.findall(r"^### \d+\.", (Path(__file__).parents[2] / "docs/TRAINING_LOG.md").read_text(), re.M))
     told = [[w, *WHY[names.index(w)], pct(p, 1), q and say(q) or ""] for w, _, p, _, _, q in rows]
     return f"""
 <h2 id="climb">一路上哪一步涨得最多</h2>
@@ -211,7 +236,17 @@ def climb_part():
 
 
 def CLIMB_SAYS(rows):
-    return ""
+    if len(rows) < 8:
+        return ""
+    win, gain = [r[2] for r in rows], [r[5] for r in rows]
+    second = [float((np.load(got.OUT / f"{f}.npz")["stage"] if f.startswith("ladder") else rounds.stage(f)[: got.GAMES]).__ge__(6).mean()) for *_, f in got.ways(NOW)]
+    return f"""
+<ul>
+<li><b>前半段靠放开更多能做的事，再教它怎么用。</b>{pct(win[1], 1)} → {pct(win[3], 1)}。开放标准包、幻灵包，示范蓝封和死神，多 {more(gain[2])} 个百分点；开放优惠券和跳过盲注，多 {more(gain[3])}。</li>
+<li><b>后半段靠把几次训练合成一个。</b>{pct(win[4], 1)} → {pct(win[7], 1)}。能做的事没有变多，只是把三次训练的投票教给一个网络，就多 {more(gain[5])}。单次训练学到的有一部分是它自己的运气，合起来才去得掉。</li>
+<li><b>涨的全在第 3 底注以后。</b>过第 2 底注的，一直在 {min(second):.0%} 到 {max(second):.0%} 之间。</li>
+</ul>
+"""
 
 
 def swap_part():
@@ -263,12 +298,75 @@ def train_part():
 """
 
 
+def TRAIN_SHORT():
+    """接着练的结果，一句话。换没用过的开局考过的话，以那次为准。"""
+    if NOW == "mean0":
+        return ""
+    fresh = all(rounds.path(k, True).exists() for k in ("mean0", NOW))
+    old, new = (rounds.stage(k, fresh) == 24 for k in ("mean0", NOW))
+    return f"<li><b>接着练，通关 {pct(old.mean(), 1)} → {pct(new.mean(), 1)}</b>，多 {more(rounds.versus(new, old))} 个百分点。{f'两个版本都打 {len(new):,} 个没用过的开局，这是最可信的一次。' if fresh else ''}{go('train')}</li>"
+
+
+def WITHOUT_SHORT(rows):
+    """拿走一样：掉得最多的三样，和看不出掉的。"""
+    big, none = rows[:3], [k for k, _, a, _ in rows if a[0] + a[1] >= 0]
+    return "，".join(f"没有{k}，通关只剩 {pct(p, 1)}" for k, p, _, _ in big) + "。" + (f"有 {len(none)} 样拿走看不出差别。" if none else "")
+
+
 def TRAIN_SAYS(ends, gain, counts):
+    if "r1-new" not in ends or not rounds.path("r1-new-shut").exists():
+        return ""
+    same, new, shut = (rounds.stage(k) == 24 for k in ("r1-same", "r1-new", "r1-new-shut"))
+    first, some = nextstep.handy_used(), {k: (base, dict(zip([*ends][1:], rest))) for k, base, rest in counts}
+    ask = first["手里有强化、包里有死神"]
+    now = lambda k, run="r1-new": some[k][1][run][0]
+    asked = "包里有死神、手里有正义或战车"
+    return f"""
+<p>照上一份报告的计划，从 {pct((ends['mean0'] == 24).mean(), 1)} 的那个网络出发接着练。每一轮练三次、参数取平均，考同样的 {len(same):,} 个开局。</p>
+<ul>
+<li><b>教比不教强一点。</b>甲组什么都不改，多通关 {more(gain['r1-same'][0])} 个百分点。乙组多示范三样，多 {more(gain['r1-new'][0])}。两组相差 {more(rounds.versus(new, same))}，刚好在误差边上。</li>
+<li><b>拆包时用手里的牌，学会了，有用。</b>这是你让加的动作。没练过的时候打开它，通关变化 {say([100 * v for v in first['通关'][2:]])}；练过以后，同一个网络、同样的开局，准用比不准用多通关 {more(rounds.versus(new, shut))}。一局平均用 {now('拆包时用手里的牌'):.1f} 次。</li>
+<li><b>先贴再抄，会了一半。</b>手里有正义或战车、包里开出死神，先贴的从 {(ask['先贴再拿死神'] + ask['只贴']) / sum(ask.values()):.0%} 涨到 {now('其中先贴') / now(asked):.0%}。</li>
+<li><b>另外两样也学到了。</b>蓝封给的星球没有槽放、白白丢掉的，一局 {some['星球白丢'][0]:.2f} 张 → {now('星球白丢'):.2f} 张。最后一家店离店时剩的钱，{some['最后一家店剩几元'][0]:.0f} 元 → {now('最后一家店剩几元'):.0f} 元。</li>
+<li><b>六份一起平均，不比三份好。</b>甲乙六份合起来，乙学到的冲淡了：星球一局白丢 {now('星球白丢', 'r1-all'):.2f} 张，最后一家店剩 {now('最后一家店剩几元', 'r1-all'):.0f} 元。所以下一轮只从乙接着练。</li>
+{MORE_ROUNDS(ends, gain, some)}
+</ul>
+"""
+
+
+def MORE_ROUNDS(ends, gain, some):
     return ""
 
 
+def next_part():
+    x, seen = got.misses(NOW), got.offers(NOW)
+    flush, straight, sky, glass = x["mains"]["Flush"], x["mains"]["Straight"], seen["优惠券"]["v_observatory"], seen["优惠券"]["v_telescope"]
+    return f"""
+<h2 id="next">下一版从哪里找</h2>
+<p>都是这次量出来的缺口，还没有动手。</p>
+<ul>
+<li><b>让同花更好凑。</b>走同花的局，{flush[1]:.0%} 的 Boss 战凑不出来，顺子只有 {straight[1]:.0%}。改花色改得不够：到第 5 底注，最多的一种花色平均只占 {x['suit']:.0%}，要过半才好凑。以前试过从头规定它一路改花色，反而更差；这次只该管主力已经是同花的局。</li>
+<li><b>早点买望远镜。</b>有了它，天体包里一定有最常打的那种牌型的星球；现在主力 5 级以后，包里有主力星球的只占 {seen['包里有主力']:.0%}。第 1、2 底注见到望远镜、买得起，它只买 {glass[0][1]:.0%}，第 3 底注起买 {glass[1][1]:.0%}。先量一量早买值不值。</li>
+<li><b>放开天文台。</b>留在槽里的主力星球牌，每张让倍率乘 1.5。现在规则不许留着星球牌，所以买得起的 {sky[0][0] + sky[1][0]} 次都没买。碰得到的局不多，收益也不会大。</li>
+<li><b>让程序自己找几步连着的打法。</b>这次管用的三样都是人想到、量过、再教的。下一步是让程序从牌局里自己翻，和上一份报告说的一样。</li>
+</ul>
+"""
+
+
+def where_part():
+    return f"""
+<h2 id="where">第一版在哪</h2>
+{table(["", "在哪", "说明"], [
+    ["怎么玩、怎么练、怎么看结果", "docs/TRAINING.md", "从零看懂整个训练，附每一步的命令"],
+    ["每个瓶颈怎么解决的", "docs/TRAINING_LOG.md", "一条一个瓶颈，按时间排，最后复盘看它"],
+    ["程序", "training/", "最外面是训练本身，studies 是各种测量，reporting 是写报告"],
+    ["所有报告", "data/training/reports/", "从 00-目录.html 看起"],
+], True)}
+"""
+
+
 def body():
-    return climb_part() + lift_part() + hand_part() + door_part() + miss_part() + without_part() + swap_part() + train_part()
+    return look_part() + climb_part() + lift_part() + hand_part() + door_part() + miss_part() + without_part() + swap_part() + train_part() + next_part() + where_part()
 
 
 def main():

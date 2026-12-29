@@ -13,6 +13,7 @@
 
 import gzip
 import itertools
+import json
 import math
 import multiprocessing
 import pickle
@@ -170,6 +171,35 @@ COLS = ("game", "ante", "boss", "won", "target", "total", "score", "kind", "leve
         *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare", "room", "tries", "tosses", "held", *(f"o{i}" for i in range(len(LEVEL_FROM))))  # fmt: skip
 
 
+def offered(job):
+    """一局 → 天体包里有没有主力的星球、拿没拿（主力升到 5 级才算，更早还说不上主力）；每个底注的优惠券，买得起的时候买没买。"""
+    root, log = job
+    env, n, seen = Env(int(root)), Counter(), {}
+    for a in log:
+        o = env.observe()
+        if o["phase"] == "planet_pack" and a[0] == "pick":
+            main, here = max(o["levels"], key=o["levels"].get), [PLANET_HAND.get(k) for k in o["pack"]]
+            if o["levels"][main] >= 5:
+                n.update({"拆天体包": 1, "包里有主力": main in here, "拿了主力": here[a[1]] == main})
+        elif o["phase"] == "shop":
+            for i, (key, cost) in enumerate(o["shop_vouchers"]):
+                can, got = seen.get((o["ante"], key), (False, False))
+                seen[o["ante"], key] = can or o["dollars"] >= cost, got or a == ("buy_voucher", i)
+        env.step(a)
+    for (ante, key), (can, got) in seen.items():
+        n.update({f"{key} 买得起 {ante >= 3:d}": can, f"{key} 买了 {ante >= 3:d}": got})
+    return n
+
+
+def offers(name):
+    """上面那些数，全部加起来：{"包里有主力": 几成, "拿了主力": 有的时候几成拿, "优惠券": {代号: (第 1、2 底注 (几次买得起, 几成买了), 第 3 底注起 (…))}}。"""
+    n = json.loads((OUT / f"offers-{name}.json").read_text())
+    rate = lambda a, b: n.get(a, 0) / max(n.get(b, 0), 1)
+    keys = {k.split()[0] for k in n if k.startswith("v_")}
+    return {"包里有主力": rate("包里有主力", "拆天体包"), "拿了主力": rate("拿了主力", "包里有主力"),
+            "优惠券": {v: tuple((n.get(f"{v} 买得起 {late}", 0), rate(f"{v} 买了 {late}", f"{v} 买得起 {late}")) for late in (0, 1)) for v in keys}}  # fmt: skip
+
+
 def score(name, workers=12):
     """name 是 rounds 里考过的名目，或者 ladder 存下的 ladder-0、ladder-1……"""
     at = OUT / f"{name}.npz" if name.startswith("ladder-") else rounds.path(name)
@@ -177,7 +207,9 @@ def score(name, workers=12):
     logs = pickle.loads(gzip.decompress(at.with_name(f"{name}-logs.pkl.gz").read_bytes()))
     with multiprocessing.get_context("fork").Pool(workers) as pool:
         rows = [r for part in pool.imap(trace, [(g, r, l) for g, (r, l) in enumerate(zip(x["root"], logs))], chunksize=32) for r in part]
+        seen = sum(pool.imap_unordered(offered, zip(x["root"], logs), chunksize=32), Counter())
     OUT.mkdir(exist_ok=True)
+    (OUT / f"offers-{name}.json").write_text(json.dumps(seen, ensure_ascii=False))
     np.savez_compressed(OUT / f"score-{name}.npz", stage=x["stage"], **{c: np.array(v) for c, v in zip(COLS, zip(*rows))})
     print(f"{name}：{len(logs):,} 局，{len(rows):,} 场 Boss，{time.time() - begun:.0f} 秒", flush=True)
 
@@ -338,8 +370,13 @@ def swap(name, games=GAMES):
 GIVEN = {  # 走到 Boss 门口时的家底分成几组，各用哪几列，见 doorway
     "等级": ("level",), "玻璃牌、钢铁牌": ("glass", "steel"), "手牌、出牌、弃牌更多": ("room", "tries", "tosses"), "槽里备着的塔罗牌": ("held",), "花色更集中、牌更少": ("flush", "suit", "size"),
 }  # fmt: skip
-BETTER, NOW = "同样的家底，打得更好", "现在"
-STEPS = [(1, NOW), (1, 2), (2, 3), (4, NOW)]  # 从哪个阶段到哪个阶段，数字是 STAGES 里的次序
+BETTER = "同样的家底，打得更好"
+STEPS = [(1, -1), (1, 2), (2, 3), (4, 7)]  # 从哪个阶段到哪个阶段，次序见 ways，-1 是现在。涨得太少的那几步不拆，误差比数还大
+
+
+def ways(name):
+    """一路上的每个版本，按先后：[(叫什么, 几次训练, 归因结果的名目)]。前面是 STAGES，然后是取平均的那个，最后是现在；现在就是取平均的那个，就不重复。"""
+    return [*((w, len(runs), f"ladder-{n}") for n, (w, runs) in enumerate(STAGES.items())), ("三次训练取平均", 3, "mean0"), *([("接着练，多教三样", 3, name)] if name != "mean0" else [])]
 
 
 def doorway(name, since=3):
@@ -369,14 +406,14 @@ def lifts(name, draws=40):
     """把各阶段的 Boss 战放在一起，拟合“什么样的家底过得了”，每个阶段另外给一个数，表示家底一样时打得好多少。
     两个阶段之间过关的机会（对数几率）差多少 = 各组家底的差 × 系数 + 打得更好的那一份，第 3 到第 8 底注平均。误差按局重抽 draws 次。
     走到后面底注的都是没被淘汰的局，早的阶段淘汰得多，留下的家底偏好，所以等级这些占的比例会算少一点。"""
-    files = [*(f"ladder-{n}" for n in range(1, len(STAGES))), name]
+    files = [f for *_, f in ways(name)][1:]
     some, rng, cols = [doorway(f) for f in files], np.random.default_rng(0), [c for cs in GIVEN.values() for c in cs]
     antes, bosses = range(3, 9), sorted({b for z in some for b in np.unique(z["boss"])})
     x = np.concatenate([np.stack([*(z[c] for c in cols), z["level"] ** 2 / 10, z["level"] * (z["ante"] - 5.5), z["glass"] * (z["ante"] - 5.5), *((z["ante"] == a) * 1.0 for a in antes), *((z["boss"] == b) * 1.0 for b in bosses[1:]), *(np.full(len(z["ante"]), float(s == t)) for t in range(1, len(some)))], 1) for s, z in enumerate(some)])
     group = [*(g for g, cs in GIVEN.items() for _ in cs), "等级", "等级", "玻璃牌、钢铁牌"]
     stage, ante, won = np.concatenate([np.full(len(z["ante"]), s) for s, z in enumerate(some)]), np.concatenate([z["ante"] for z in some]), np.concatenate([z["won"] for z in some])
     game, n = np.concatenate([z["game"] for z in some]), max(int(z["game"].max()) for z in some) + 1
-    at = [(a - 1, len(some) - 1 if b == NOW else b - 1) for a, b in STEPS]
+    at = [(a - 1, len(some) - 1 if b < 0 else b - 1) for a, b in STEPS if a < len(some)]
     names, first, out = [*GIVEN, BETTER], None, []
     for draw in range(draws + 1):
         weight = np.ones(len(won)) if not draw else np.concatenate([np.bincount(rng.integers(n, size=n), minlength=n)[z["game"]] for z in some]).astype(float)
@@ -426,7 +463,7 @@ def one_more(name, ante=8):
 def alike(name, ante=8, low=18, high=21):
     """主力等级同样在 low 到 high 之间的局，每个阶段在这个底注的 Boss 过几成：[(阶段, 几场, 过几成)]。"""
     out = []
-    for what, f in [*((w, f"ladder-{n}") for n, w in enumerate(STAGES)), (NOW, name)]:
+    for what, _, f in ways(name):
         if (OUT / f"score-{f}.npz").exists():
             z = np.load(OUT / f"score-{f}.npz")
             k = (z["ante"] == ante) & (z["most"] + 1 >= low) & (z["most"] + 1 <= high)
@@ -446,7 +483,7 @@ def lifted(name):
     """[(从哪个阶段, 到哪个阶段, {来自哪里: (占几成, 误差)}, [每个底注的 Boss 过关率从多少到多少])]。没算过就返回空的。"""
     if not (OUT / f"lifts-{name}.npz").exists():
         return []
-    z, stages = np.load(OUT / f"lifts-{name}.npz"), [*list(STAGES)[1:], NOW]
+    z, stages = np.load(OUT / f"lifts-{name}.npz"), [w for w, *_ in ways(name)][1:]
     return [(stages[a], stages[b], {str(k): (float(v), float(e)) for k, v, e in zip(z["names"], z["share"][i], z["error"][i])}, [*zip(z["passed"][a].tolist(), z["passed"][b].tolist())]) for i, (a, b) in enumerate(z["steps"].tolist())]
 
 
@@ -543,15 +580,12 @@ def taken(name):
 
 
 def climbed(name):
-    """每个阶段，最后一行是现在：[(阶段, 几次训练, 通关率, 平均过几个底注, 比上一个阶段多过几个底注)]，都是同一批开局。"""
-    rows, last = [], None
-    for n, (what, runs) in enumerate(STAGES.items()):
-        if (OUT / f"ladder-{n}.npz").exists():
-            s = np.load(OUT / f"ladder-{n}.npz")["stage"]
-            rows.append((what, len(runs), s))
-    rows.append(("三次训练取平均", 3, rounds.stage(name)[:GAMES]))
-    out = []
-    for what, k, s in rows:
+    """每个阶段，最后一行是现在：[(阶段, 几次训练, 通关率, 平均过几个底注, 比上一个阶段多过几个底注, 多通关几个百分点)]，都是同一批开局。"""
+    out, last = [], None
+    for what, k, f in ways(name):
+        if f.startswith("ladder") and not (OUT / f"{f}.npz").exists():
+            continue
+        s = np.load(OUT / f"{f}.npz")["stage"] if f.startswith("ladder") else rounds.stage(f)[:GAMES]
         out.append((what, k, float((s == 24).mean()), float((s // 3).mean()), last is not None and rounds.versus(s // 3, last // 3, 1), last is not None and rounds.versus(s == 24, last == 24)))
         last = s
     return out

@@ -1,6 +1,8 @@
 """归因：一手牌的分拆开再乘回去和引擎一样；等级和强化牌的来源对得上账；拿走的东西真的一样都没碰。"""
 
+import json
 import random
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -64,6 +66,25 @@ def test_score_splits_into_factors(played):
     assert any(r["most"] > sum(r[f"l{i}"] for i in range(len(A.LEVEL_FROM))) for r in rows) and all(r["earned"] > 0 for r in rows)
 
 
+def test_offers_match_the_log(tmp_path, monkeypatch):
+    """天体包、优惠券：买了几张、拿了几次，和动作记录里数的一样；买了的都买得起。"""
+    start, rng, n, bought = {"dollars": 300, "levels": {"Straight": 6}}, random.Random(2), Counter(), 0
+    monkeypatch.setattr(A, "Env", lambda root: Env(root, start, EASY))
+    for root in range(7_660, 7_680):  # 随便走，商店里先买够了再走
+        env, log = Env(root, start, EASY), []
+        while (legal := env.legal_actions()) and len(log) < 150:
+            log.append(rng.choice([a for a in legal if a[0] != "leave_shop" or rng.random() < 0.3] or legal))
+            env.step(log[-1])
+        n, bought = n + A.offered((root, log)), bought + sum(a[0] == "buy_voucher" for a in log)
+    assert sum(v for k, v in n.items() if " 买了 " in k) == bought > 5
+    assert 0 < n["拿了主力"] <= n["包里有主力"] < n["拆天体包"]
+    monkeypatch.setattr(A, "OUT", tmp_path)
+    (tmp_path / "offers-z.json").write_text(json.dumps(n))
+    got = A.offers("z")
+    assert got["包里有主力"] == n["包里有主力"] / n["拆天体包"] and got["拿了主力"] == n["拿了主力"] / n["包里有主力"]
+    assert sum(round(k * p) for some in got["优惠券"].values() for k, p in some) == bought and all(0 <= p <= 1 for some in got["优惠券"].values() for _, p in some)
+
+
 def test_two_ways_of_losing(tmp_path, monkeypatch):
     """几场编出来的 Boss 战：凑没凑出主力、过没过，数得对。"""
     monkeypatch.setattr(A, "OUT", tmp_path)
@@ -83,10 +104,10 @@ def test_two_ways_of_losing(tmp_path, monkeypatch):
 
 
 def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
-    """编出来的七个阶段，过关的机会按已知的式子抽：玻璃和“打得更好”各涨多少是定好的，拆出来要对得上；没变的东西占不到多少。"""
+    """编出来的八个阶段，过关的机会按已知的式子抽：玻璃和“打得更好”各涨多少是定好的，拆出来要对得上；没变的东西占不到多少。"""
     monkeypatch.setattr(A, "OUT", tmp_path)
     rng, n = np.random.default_rng(0), 24_000
-    names = [*(f"ladder-{k}" for k in range(1, len(A.STAGES))), "z"]
+    names = [*(f"ladder-{k}" for k in range(1, len(A.STAGES))), "mean0", "z"]
     for s, name in enumerate(names):
         ante, glass, more = rng.integers(3, 9, n), rng.poisson(1.0 + 0.25 * s, n), 0.1 * s  # 每个阶段多 0.25 张玻璃；家底一样时，对数几率多 0.1
         target = np.array([0, 0, 0, 2000, 5000, 11000, 20000, 35000, 50000])[ante]
@@ -96,10 +117,12 @@ def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
         same = {k: np.full(n, v) for k, v in dict(room=8, tries=4, tosses=3, held=1, suit=0.3, size=52).items()}
         np.savez(tmp_path / f"score-{name}.npz", game=np.arange(n), ante=ante, boss=np.array(["x", "y"])[rng.integers(2, size=n)], won=rng.random(n) < p, target=target, most=most, main=np.array(["Straight"] * n), n_m_glass=glass, n_m_steel=rng.poisson(1, n), **same)
     A.lifts("z", draws=5)
-    (a, b, share, passed), *_ = A.lifted("z")
-    assert (a, b) == ([*A.STAGES][1], A.NOW) and len(passed) == 6 and all(y > x for x, y in passed)
+    (a, b, share, passed), *steps = A.lifted("z")
+    labels = [w for w, *_ in A.ways("z")]
+    assert (a, b) == (labels[1], labels[-1]) and len(passed) == 6 and all(y > x for x, y in passed)
+    assert [(labels.index(x), labels.index(y)) for x, y, *_ in steps] == [(1, 2), (2, 3), (4, 7)]
     assert sum(v for v, _ in share.values()) == pytest.approx(1)
-    assert share["玻璃牌、钢铁牌"][0] == pytest.approx(0.5, abs=0.1) and share[A.BETTER][0] == pytest.approx(0.5, abs=0.12)  # 六个阶段，玻璃 0.25 × 0.4，打法 0.1，一样多
+    assert share["玻璃牌、钢铁牌"][0] == pytest.approx(0.5, abs=0.1) and share[A.BETTER][0] == pytest.approx(0.5, abs=0.12)  # 每个阶段，玻璃 0.25 × 0.4，打法 0.1，一样多
     assert all(abs(share[k][0]) < 0.08 for k in ("等级", "手牌、出牌、弃牌更多", "槽里备着的塔罗牌", "花色更集中、牌更少"))
     assert all(0 <= e < 0.3 for _, e in share.values())
     more, z = A.one_more("z", 5), np.load(tmp_path / "score-z.npz")
@@ -107,7 +130,8 @@ def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
     p = z["won"][on].mean()
     assert set(more) == set(A.ONE) and more["多 1 张玻璃牌"][0] == pytest.approx(100 * 0.4 * p * (1 - p), abs=3)  # 过关率不高不低时，大约是系数 × p(1 − p)
     assert more["升 1 级"][0] > 3 * more["升 1 级"][1] and abs(more["多 1 张钢铁牌"][0]) < 3  # 编的时候钢铁牌没有用
-    assert [w for w, *_ in A.alike("z", 5)] == [*[*A.STAGES][1:], A.NOW]
+    assert [w for w, *_ in A.alike("z", 5)] == labels[1:] == [*[*A.STAGES][1:], "三次训练取平均", labels[-1]]
+    assert [w for w, *_ in A.ways("mean0")] == labels[:-1]  # 现在就是取平均的那个，不重复
 
 
 def test_withholding_resumes_where_it_stopped(tmp_path, monkeypatch):

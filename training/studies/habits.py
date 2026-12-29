@@ -68,7 +68,8 @@ def watch(job):
 
 
 def count(name, workers=12):
-    if (f := OUT / f"{name}.npy").exists():
+    """数过就读存下的；考试重考过（文件比存下的新）就重数。"""
+    if (f := OUT / f"{name}.npy").exists() and f.stat().st_mtime > rounds.path(name).stat().st_mtime:
         return np.load(f)
     begun, x = time.time(), np.load(rounds.path(name))
     logs = pickle.loads(gzip.decompress(rounds.path(name, tail="-logs.pkl.gz").read_bytes()))

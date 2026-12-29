@@ -1,5 +1,8 @@
 """习惯数得对不对：随便走的整局，和从日志、事件里直接数的比；几种要紧的局面自己搭出来。"""
 
+import gzip
+import os
+import pickle
 import random
 
 import numpy as np
@@ -61,3 +64,25 @@ def test_last_shop_is_per_visit(monkeypatch):
     rows = {k: (base, rest) for k, base, rest in habits.tell(["a", "b"])}
     assert rows["最后一家店剩几元"][0] == 15 and rows["最后一家店剩几元"][1][0][0] == 5 and rows["最后一家店剩几元"][1][0][1][0] == -10
     assert rows["走到最后一家店"][0] == 0.5 and rows["走到最后一家店"][1][0][0] == 0.25
+
+
+def test_a_new_exam_is_counted_again(tmp_path, monkeypatch):
+    """同一个名目重考过，就不能再读重考以前数好的。"""
+    exam = lambda name, tail=".npz": tmp_path / f"{name}{tail}"
+    monkeypatch.setattr(habits.rounds, "path", exam)
+    monkeypatch.setattr(habits, "OUT", tmp_path / "habits")
+
+    def sit(log, when):
+        np.savez(exam("a"), root=np.array([7_900]))
+        exam("a", "-logs.pkl.gz").write_bytes(gzip.compress(pickle.dumps([log])))
+        os.utime(exam("a"), (when, when))
+
+    skip = AT["跳过盲注"]
+    sit([("skip_blind",)], 1_000)
+    assert habits.count("a", workers=1)[0, skip] == 1
+    kept = tmp_path / "habits" / "a.npy"
+    os.utime(kept, (2_000, 2_000))
+    exam("a", "-logs.pkl.gz").write_bytes(b"")  # 没重考过就只读存下的，不碰日志
+    assert habits.count("a", workers=1)[0, skip] == 1
+    sit([("play_blind",)], 3_000)
+    assert habits.count("a", workers=1)[0, skip] == 0

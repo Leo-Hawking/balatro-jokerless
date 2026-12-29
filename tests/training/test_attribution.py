@@ -16,7 +16,7 @@ from training.encoding import DEVICE  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.runner import Stock  # noqa: E402
-from training.shopnet import PENDING, ShopNet, called, choices  # noqa: E402
+from training.shopnet import PENDING, ShopNet, called, choices, encode_visits  # noqa: E402
 from training.studies import attribution as A  # noqa: E402
 from training.tarot import decide  # noqa: E402
 
@@ -132,6 +132,33 @@ def test_early_money_and_the_gift(tmp_path, monkeypatch):
     A.gift("z", games=10)  # 打过了就不再打
     assert asked == [{(4 + d, 5)} for d in A.GIFTS]
     assert [(d, p, round(a[0]), b[0]) for d, p, a, b in A.gifted("z")] == [(10, 0.2, 20, 1.6), (20, 0.3, 30, 2.4)]
+
+
+def test_thrift_only_blocks_what_costs_interest():
+    """省着花的规矩：从局面里直接算价钱和利息，准不准买要和从网络输入里读出来的一样；过了那几个底注、拆开的包里、选盲注时，什么都不拦。"""
+    rng, seen = random.Random(4), Counter()
+    for root in range(7_740, 7_770):
+        env = Env(root, {"dollars": rng.randrange(4, 40)}, EASY)
+        for _ in range(120):
+            if not (legal := env.legal_actions()):
+                break
+            o = env.observe()
+            if o["phase"] in ("shop", "blind_select", "planet_pack", "standard_pack"):
+                slots = choices(o, env, 5, PENDING)
+                x = encode_visits([o], [slots])
+                for until, tiers in A.THRIFT.values():
+                    ok = A.frugal(x, torch.zeros(1, len(slots), device=DEVICE), torch.tensor([until], device=DEVICE), torch.tensor([tiers], device=DEVICE))[0] == 0
+                    for a, fine in zip(slots, ok.tolist()):
+                        if a is None:
+                            continue
+                        cost = {"buy_and_use": "shop", "buy_card": "shop", "open_pack": "shop_packs", "buy_voucher": "shop_vouchers"}.get(a[0])
+                        item, cost = o[cost][a[1]] if cost else (None, o["reroll_cost"] if a[0] == "reroll" else 0)
+                        held = lambda money: min(max(money, 0) // 5, 5)
+                        want = o["phase"] != "shop" or max(o["ante"], 1) > until or cost == 0 or item == "c_hermit" or tiers and held(o["dollars"] - cost) == held(o["dollars"])
+                        assert fine == want, (o["ante"], o["dollars"], a, cost, tiers)
+                        seen[o["phase"], until, tiers, fine] += 1
+            env.step(rng.choice([a for a in legal if a[0] != "leave_shop" or rng.random() < 0.3] or legal))
+    assert all(seen["shop", *rule, fine] > 20 for rule in A.THRIFT.values() for fine in (True, False)) and seen["blind_select", 2, False, True] > 20
 
 
 def test_two_ways_of_losing(tmp_path, monkeypatch):

@@ -7,6 +7,7 @@
     python -m training.studies.attribution swap mean0      # 出牌、商店各换回以前的，两种以前：刚开始冲第 8 底注时的，和通关率翻倍之前的
     python -m training.studies.attribution purse mean0     # 重放存好的牌局：钱从哪来，花到哪去。只用处理器，约半分钟；ladder-0 到 ladder-6 也行
     python -m training.studies.attribution gift mean0      # 同样的开局，只是多给 10 元、20 元，再打一遍
+    python -m training.studies.attribution thrift mean0    # 头一两个底注省着花，后面照常，再打一遍
     python -m training.studies.attribution tell mean0      # 只读存好的结果，打印几张表
 
 开局都是 rounds.py 考试用的那 8,192 个的前 GAMES 个，所以每一行都能成对地比。
@@ -30,15 +31,16 @@ from balatro_rl import HANDS, Env
 from .. import rounds, text
 from ..ante_two import DATA
 from ..crew import Crew, drive
-from ..encoding import CODE, NEED, TAROTS, C, H, table
+from ..encoding import BOSS_KINDS, CODE, DEVICE, NEED, TAROTS, C, H, T, table
 from ..replay import goods, item_of
 from ..runner import PLANET_HAND, SKIPS, Stock
 from ..schools import pair
-from ..shopnet import PENDING, allowed, barred
+from ..shopnet import ANTE_COLS, MONEY, NEW_KINDS, OLD_ITEM_F, PENDING, allowed, barred
 from ..tarot import decide
 from .confirm_plans import play_out
 
 OUT, GAMES = DATA / "attribution", 4096
+LEAVE, TIER, HERMIT = 7, ANTE_COLS.stop + len(BOSS_KINDS) + 1, OLD_ITEM_F + 1 + len(NEW_KINDS) + T["c_hermit"]  # 商店网络的输入里：离店是第几格，现在有几档利息、是不是隐者各在哪一列
 
 # ---------------------------------------------------------------- 一、Boss 那一手的分是哪几样乘出来的
 
@@ -599,6 +601,51 @@ def gifted(name):
     return [(int(d), float((s == 24).mean()), rounds.versus(s == 24, base == 24), rounds.versus(s // 3, base // 3, 1)) for d, s in zip(z["gifts"], z["stage"])]
 
 
+THRIFT = {  # 名目 → (管到第几底注, 花完以后利息不减的还准不准买)。打过第 1 底注的 Boss 以后，就算第 2 底注
+    "第 1 底注只买隐者": (1, False), "前两个底注只买隐者": (2, False), "第 1 底注不动利息": (1, True), "前两个底注不动利息": (2, True),
+}  # fmt: skip
+
+
+def frugal(x, logp, until, tiers):
+    """店里省着花的局面，不准的选项改成负无穷：不要钱的（离店、用掉或卖掉手里的牌）和隐者总是准；tiers 为真的，花完以后利息还是那么多的也准。拆开的包、选盲注不管。"""
+    free = (x.item[..., MONEY.start + 1] <= 0) | (x.item[..., HERMIT] > 0)
+    same = x.item[..., MONEY.start + 3] >= x.glob[:, TIER, None] - 1e-6
+    early = (x.glob[:, ANTE_COLS].argmax(1) < until) & x.valid[:, LEAVE]
+    return logp.masked_fill(early[:, None] & ~(free | same & tiers[:, None]), -torch.inf)
+
+
+@torch.no_grad()
+def thrift(name, games=GAMES, workers=8, block=8192):
+    """头一两个底注省着花，后面照常：现在是不是花多了。和 without 一样关着“拆包时用手里的牌”，所以和 usual 比。"""
+    if (f := OUT / f"thrift-{name}.npz").exists():
+        return
+    runs, roots = np.load(rounds.path(name))["runs"].tolist(), rounds.openings()[:games]
+    (fight, shop), stock = pair(runs[0] if len(runs) == 1 else runs), min(goods(runs[0]), SKIPS)
+    jobs, crew, out = [(k, r) for k in range(len(THRIFT)) for r in roots], Crew(stock, 8, workers), []
+    rule = torch.tensor([*THRIFT.values()], device=DEVICE)
+    for lo in range(0, len(jobs), block):
+        part = jobs[lo : lo + block]
+        mine = rule[[k for k, _ in part]]
+        crew.start([(r, None, 1.0, 0, stock) for _, r in part])
+        drive(fight, shop, crew, lambda x, who: frugal(x, shop(x).logp, *mine[torch.from_numpy(np.asarray(who)).to(DEVICE)].unbind(1)).argmax(1), lambda x, _: decide(x, fight).greedy())  # noqa: B023
+        done = crew.results()
+        out += [done[j]["stage"] for j in range(len(part))]
+        print(f"  打完 {lo + len(part):,} / {len(jobs):,} 局", flush=True)
+    crew.close()
+    stage = np.array(out).reshape(len(THRIFT), games)
+    np.savez_compressed(f, stage=stage, rules=np.array([*THRIFT]))
+    print(f"{name}：" + "，".join(f"{k} {(s == 24).mean():.2%}" for k, s in zip(THRIFT, stage)), flush=True)
+
+
+def thrifty(name):
+    """[(哪种省法, 通关率, (多通关几个百分点, 误差), (多过几个底注, 误差))]，没打过就是空的。"""
+    if not (f := OUT / f"thrift-{name}.npz").exists():
+        return []
+    z = np.load(f)
+    base = usual(name)[1][: z["stage"].shape[1]]
+    return [(str(k), float((s == 24).mean()), rounds.versus(s == 24, base == 24), rounds.versus(s // 3, base // 3, 1)) for k, s in zip(z["rules"], z["stage"])]
+
+
 # ---------------------------------------------------------------- 七、从存好的结果里算数，报告也用这几个
 
 
@@ -736,12 +783,13 @@ def tell(name):
         some, same = early(name)
         out.append("打过第 2 底注时手里的钱：" + "，".join(f"{c:.0f} 元（{n:,} 局，{v:.1f} 级）用过隐者的 {h:.0%}，过第 5 底注 {p:.0%}、通关 {w:.0%}" for n, c, v, p, w, h in some) + "。等级一样，钱少的一半和多的一半过第 5 底注：" + "，".join(f"{v} 级 {p:.0%} 对 {r:.0%}" for v, (_, p, r) in same.items()))
     out += [f"开局多给 {d} 元：通关 {p:.1%}，{say(a, 1)} 个百分点，多过 {say(b)} 个底注" for d, p, a, b in gifted(name)]
+    out += [f"{k}：通关 {p:.1%}，{say(a, 1)} 个百分点，多过 {say(b)} 个底注" for k, p, a, b in thrifty(name)]
     return out
 
 
 def main():
     what, names = (sys.argv[1] if len(sys.argv) > 1 else "tell"), sys.argv[2:] or ["mean0"]
-    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "purse": lambda: [purses(n) for n in names], "gift": lambda: [gift(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
+    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "purse": lambda: [purses(n) for n in names], "gift": lambda: [gift(n) for n in names], "thrift": lambda: [thrift(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
 
 
 if __name__ == "__main__":

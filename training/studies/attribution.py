@@ -555,7 +555,7 @@ def money(name):
 
 
 def early(name, ante=2, far=5, groups=5):
-    """打过第 ante 底注时手里的钱，和后来怎么样。返回 ([(几局, 平均几元, 主力几级, 后来过第 far 底注的, 通关的)]，按钱从少到多分 groups 堆；
+    """打过第 ante 底注时手里的钱，和后来怎么样。返回 ([(几局, 平均几元, 主力几级, 后来过第 far 底注的, 通关的, 到这时用过隐者的)]，按钱从少到多分 groups 堆；
     {主力几级: (几局, 钱少的一半后来过第 far 底注的, 钱多的一半)})，等级一样再比，钱就不是跟着等级变的。"""
     if not (f := OUT / f"purse-{name}.npz").exists():
         return [], {}
@@ -565,8 +565,8 @@ def early(name, ante=2, far=5, groups=5):
     cash, level = Env(0).observe()["dollars"] + rows[..., : len(EARN)].sum((1, 2)) - rows[..., len(EARN) :].sum((1, 2)), np.zeros(len(stage))
     at = q["ante"] == ante
     level[q["game"][at]] = q["most"][at]
-    pile = np.digitize(cash, np.quantile(cash[on], np.arange(1, groups) / groups))
-    some = [(int(k.sum()), float(cash[k].mean()), float(level[k].mean()), float((stage[k] >= 3 * far).mean()), float((stage[k] == 24).mean())) for g in range(groups) if (k := on & (pile == g)).any()]
+    pile, hermit = np.digitize(cash, np.quantile(cash[on], np.arange(1, groups) / groups)), rows[..., EARN.index("隐者")].sum(1) > 0
+    some = [(int(k.sum()), float(cash[k].mean()), float(level[k].mean()), float((stage[k] >= 3 * far).mean()), float((stage[k] == 24).mean()), float(hermit[k].mean())) for g in range(groups) if (k := on & (pile == g)).any()]
     same = {}
     for v in np.unique(level[on]):
         k = on & (level == v)
@@ -734,7 +734,7 @@ def tell(name):
     if x := money(name):
         out += ["", *text.table(["每个底注几元", *(f"第 {a} 底注" for a in x)], [[k, *(f"{v[k]:.1f}" for v in x.values())] for k in (*EARN, *SPEND)])]
         some, same = early(name)
-        out.append("打过第 2 底注时手里的钱：" + "，".join(f"{c:.0f} 元（{n:,} 局，{v:.1f} 级）过第 5 底注 {p:.0%}、通关 {w:.0%}" for n, c, v, p, w in some) + "。等级一样，钱少的一半和多的一半过第 5 底注：" + "，".join(f"{v} 级 {p:.0%} 对 {r:.0%}" for v, (_, p, r) in same.items()))
+        out.append("打过第 2 底注时手里的钱：" + "，".join(f"{c:.0f} 元（{n:,} 局，{v:.1f} 级）用过隐者的 {h:.0%}，过第 5 底注 {p:.0%}、通关 {w:.0%}" for n, c, v, p, w, h in some) + "。等级一样，钱少的一半和多的一半过第 5 底注：" + "，".join(f"{v} 级 {p:.0%} 对 {r:.0%}" for v, (_, p, r) in same.items()))
     out += [f"开局多给 {d} 元：通关 {p:.1%}，{say(a, 1)} 个百分点，多过 {say(b)} 个底注" for d, p, a, b in gifted(name)]
     return out
 

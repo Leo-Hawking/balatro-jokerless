@@ -109,6 +109,31 @@ def test_money_adds_up(monkeypatch):
     assert seen["隐者账"] >= want["隐者"] > 0 and seen["标签账"] >= want["标签"] > 0  # 账里还有买下就用、包里拿的隐者，和打过 Boss 才给钱的投资标签
 
 
+def test_early_money_and_the_gift(tmp_path, monkeypatch):
+    """编出来的 1,000 局：前两个底注多挣 30 元以上的才通关。分堆、等级一样再比、用没用过隐者都数得对；多给几元的那两遍，拿到的是多给的钱，差和手算的一样。"""
+    monkeypatch.setattr(A, "OUT", tmp_path)
+    n, extra = 1000, np.arange(1100) % 5 * 10
+    rows, stage = np.zeros((n + 100, 8, len(A.EARN) + len(A.SPEND))), np.where(extra >= 30, 24, 6)
+    rows[:, 1, A.EARN.index("隐者")], rows[:, 2, 0], rows[n:, 0, 0], stage[n:] = extra, 500, 900, 3  # 第 3 底注的钱不算；最后 100 局没过第 2 底注，也不算
+    np.savez(tmp_path / "purse-z.npz", rows=rows, stage=stage)
+    np.savez(tmp_path / "score-z.npz", game=np.arange(n + 100), ante=np.full(n + 100, 2), most=np.full(n + 100, 3))
+    some, same = A.early("z")
+    assert some == [(200, 4.0 + 10 * k, 3.0, float(k > 2), float(k > 2), float(k > 0)) for k in range(5)]
+    assert same == {3: (n, 0.0, pytest.approx(2 / 3))}  # 一半以下是 0 和 10 元，中位数 20 元以上的有 600 局，其中 400 局通关
+
+    np.savez(tmp_path / "exam.npz", runs=np.array(["r"]))
+    monkeypatch.setattr(A.rounds, "path", lambda name: tmp_path / "exam.npz")
+    monkeypatch.setattr(A, "pair", lambda run: None)
+    monkeypatch.setattr(A, "goods", lambda run: Stock(6))
+    monkeypatch.setattr(A, "usual", lambda name: (None, np.zeros(10, int)))
+    asked = []
+    monkeypatch.setattr(A, "play", lambda nets, jobs, stock: (asked.append({(j[1]["dollars"], j[4]) for j in jobs}), np.arange(10) * 0 + 24 * (np.arange(10) < jobs[0][1]["dollars"] / 10))[1])
+    A.gift("z", games=10)
+    A.gift("z", games=10)  # 打过了就不再打
+    assert asked == [{(4 + d, 5)} for d in A.GIFTS]
+    assert [(d, p, round(a[0]), b[0]) for d, p, a, b in A.gifted("z")] == [(10, 0.2, 20, 1.6), (20, 0.3, 30, 2.4)]
+
+
 def test_two_ways_of_losing(tmp_path, monkeypatch):
     """几场编出来的 Boss 战：凑没凑出主力、过没过，数得对。"""
     monkeypatch.setattr(A, "OUT", tmp_path)

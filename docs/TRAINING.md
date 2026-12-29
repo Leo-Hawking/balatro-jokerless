@@ -24,6 +24,18 @@ Every row played the same 4,096 openings, which no policy was trained on (`pytho
 
 What raised the Boss pass rate between the second row and the last (`attribution lifts`): more Glass and Steel Cards 48%, vouchers for hand size, hands and discards 23%, better play with the same cards 15%, higher hand levels 9%. Levels still supply about 70% of the points in a hand; the first full-game version had already learned to raise them.
 
+What version 1 cannot do without (`attribution without`: the same games with one thing removed from the shop, no retraining; 28.7% with everything):
+
+| Removed | Win rate | Removed | Win rate |
+|---|---:|---|---:|
+| Planet cards and Celestial packs | 1.1% | The High Priestess, The Fool | 20.5% |
+| Tarot cards and Arcana packs | 1.1% | Justice (Glass Cards) | 20.5% |
+| Rerolls | 12.1% | Blue Seals | 22.9% |
+| Vouchers | 12.6% | The Chariot (Steel Cards) | 24.4% |
+| The Hermit | 15.1% | The Hanged Man; the four suit Tarots | 27.2%; 27.5% |
+
+The Hermit matters more than Glass because it feeds everything else: it brings in 28% of all money in Antes 2 to 7 (`attribution purse`).
+
 ## The player
 
 One policy is two networks that share no weights, 1.08 million parameters in all, both plain MLPs that pool over sets of cards. They see only what `observe()` shows.
@@ -91,6 +103,7 @@ To watch it play: `python -m training.studies.watch` writes a web page with six 
 ## Known weaknesses
 
 - Half of all games end before Ante 6. Antes 3 to 5 cost 36% of the openings, Antes 6 to 8 only 20%, and the last round improved only the later ones.
+- Money after Ante 2 decides much of the rest: the poorest fifth of the games goes on to win 18%, the richest fifth 51%. Part of this is luck, since most of the gap comes from finding The Hermit early.
 - In 4 of 10 lost Boss fights the hand type it has levelled never comes together. A Flush fails in 20% of the fights, a Straight in 6%, because the deck is not turned into one suit far enough.
 - It settles on Straights or a Flush early and rarely changes to another plan.
 - It does not reshape the deck step by step: it uses a good deck but seldom builds one.

@@ -38,13 +38,13 @@ def look_part():
     best = sorted(share, key=lambda k: -share[k][0])
     final = rounds.stage(NOW, rounds.path(NOW, True).exists()) == 24
     return f"""
-<p><b>第一版通关 {pct(final.mean(), 1)}</b>（{len(final):,} 个没用过的开局，误差 ±{wide(final):.1f}）。你问：胜率提到现在，贡献最大的逻辑是什么。这其实是两个问题，答案不一样。</p>
+<p><b>第一版通关 {pct(final.mean(), 1)}</b>（{len(final):,} 个没用过的开局，误差 ±{wide(final):.1f}）。你问：胜率提到现在，贡献最大的逻辑是什么。这要看怎么问，三种问法答案不一样。</p>
 <ul>
 <li><b>现在靠什么赢：主力牌型的等级。</b>打过第 8 底注 Boss 的那一手，得分的 {x['times']['牌型等级'] / x['all']:.0%} 来自等级，{x['times']['玻璃牌'] / x['all']:.0%} 来自玻璃牌，{x['times']['钢铁牌'] / x['all']:.0%} 来自钢铁牌。{go("hand")}</li>
 <li><b>一路上靠什么涨：玻璃牌和钢铁牌。</b>升级，第一个完整打八个底注的版本就会了，那时只通关 {pct(wins[1], 1)}。从那时到现在，Boss 过关率多出来的部分，{part(share[best[0]][0])} 来自玻璃牌和钢铁牌，{part(share['手牌、出牌、弃牌更多'][0])} 来自加手牌、出牌、弃牌的优惠券，{part(share[got.BETTER][0])} 是同样的牌打得更好，等级只占 {part(share['等级'][0])}。{go("lift")}</li>
+{f"<li><b>拿走哪样最伤：</b>{WITHOUT_SHORT(gone)}{go('without')}</li>" if gone else ""}
 <li><b>训练上最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个、再接着练，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
 {TRAIN_SHORT()}
-{f"<li><b>拿走哪样最伤：</b>{WITHOUT_SHORT(gone)}{go('without')}</li>" if gone else ""}
 <li><b>还输在哪：</b>第 3 底注以后没过的 Boss 战，{lost['all'][1]:.0%} 是整场都没凑出主力牌型。凑出来的过 {lost['met'][0]:.0%}，没凑出的只过 {lost['met'][1]:.0%}。{go("miss")}</li>
 </ul>
 """
@@ -225,11 +225,33 @@ def MONEY_SAYS(rows):
     flows = [[k, *(minus(f"{x[a][k]:.1f}") for a in x)] for k in (*got.EARN, *got.SPEND)]
     return f"""
 <h3>隐者为什么值这么多</h3>
-<p><b>它是最大的一笔活钱。</b>隐者让手里的钱翻倍，最多加 20 元。从第 2 底注起，每个底注靠它进账 {min(per):.0f} 到 {max(per):.0f} 元，占全部进账的 {share("隐者"):.0%}；利息占 {share("利息"):.0%}。</p>
+<p><b>它是最大的一笔进账。</b>隐者让手里的钱翻倍，最多加 20 元。从第 2 底注起，每个底注靠它进账 {min(per):.0f} 到 {max(per):.0f} 元，占全部进账的 {share("隐者"):.0%}；利息占 {share("利息"):.0%}。</p>
 {figure("每个底注平均进账几元，来自哪里", "只算打过这个底注的局。从上一个 Boss 打完的商店算起，到这个 Boss 的奖金为止。", chart, table(["元", *(f"第 {a} 底注" for a in x)], flows), legend([(k, c) for k, c in CASH_COLOR.items()]))}
 <ul>
 <li><b>钱花在哪：</b>刷新货架 {spent("刷新货架"):.0%}，天体包 {spent("天体包"):.0%}，塔罗包 {spent("塔罗包"):.0%}，货架上的塔罗牌 {spent("货架上的塔罗牌"):.0%}，优惠券 {spent("优惠券"):.0%}。越往后花在刷新上的越多，第 3 底注 {x[3]["刷新货架"]:.0f} 元，第 7 底注 {x[7]["刷新货架"]:.0f} 元。</li>
 <li><b>比第一个完整打八个底注的版本会挣钱。</b>第 3 到第 7 底注，平均每个底注进账 {was:.0f} 元 → {now:.0f} 元，多出来的主要是{"、".join(f"{k}（+{up[k]:.1f}）" for k in top)}。</li>
+</ul>
+{EARLY_SAYS()}"""
+
+
+def EARLY_SAYS():
+    """前两个底注攒下多少钱，后来差多少。"""
+    some, same = got.early(NOW)
+    if not some:
+        return ""
+    poor, rich, gift = some[0], some[-1], got.gifted(NOW)
+    v = 3 if 3 in same else [*same][0]
+    chart = bars([(f"平均 {c:.0f} 元", w, "--s1", [(f"{w:.1%}", "通关"), (f"{p:.1%}", "过第 5 底注"), (f"{up:.1f}", "级，主力牌型"), (f"{h:.0%}", "用过隐者"), (f"{n:,}", "局")]) for n, c, up, p, w, h in some], 0.6, lambda x: f"{x:.0%}", "按打过第 2 底注时手里的钱分五堆，各通关几成", left=130, tick=(0, 0.2, 0.4, 0.6))
+    base = (got.usual(NOW)[1] == 24).mean()
+    told = "，".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift)
+    end = "所以钱本身就值这么多，不全是开局顺。" if gift and all(a[0] > a[1] for _, _, a, _ in gift) else "差别不大，所以钱多主要是开局顺的结果，不是原因。"
+    return f"""
+<h3>前两个底注攒下多少钱，后来差很多</h3>
+{figure("打过第 2 底注时手里的钱，和后来的通关率", f"过了第 2 底注的 {sum(r[0] for r in some):,} 局，按那时手里的钱从少到多平分成五堆。", chart, table(["手里的钱", "几局", "主力几级", "这时用过隐者的", "后来过第 5 底注", "通关"], [[f"平均 {c:.0f} 元", f"{n:,}", f"{up:.1f}", pct(h), pct(p), pct(w)] for n, c, up, p, w, h in some]))}
+<ul>
+<li><b>最穷的一堆通关 {pct(poor[4])}，最富的 {pct(rich[4])}。</b>不是因为钱多的等级也高：主力同样是 {v} 级，钱多的一半有 {pct(same[v][2])} 过第 5 底注，钱少的一半只有 {pct(same[v][1])}。</li>
+<li><b>差别多半来自隐者，有不少是手气。</b>前两个底注用上过隐者的，最穷的一堆只有 {pct(poor[5])}，最富的有 {pct(rich[5])}。</li>
+{f"<li><b>开局多给几元，真的会赢得更多吗？</b>钱多也可能只是开局顺，所以拿同样的 {got.GAMES:,} 个开局，一开始多给几元，别的不变。照常打 {pct(base, 1)}；{told}。{end}</li>" if gift else ""}
 </ul>"""
 
 
@@ -420,7 +442,16 @@ def MIDDLE():
     past = [(s // 3 >= a).mean() for a in range(9)]
     gap = [z["most"][(z["ante"] == a) & z["won"]].mean() - z["most"][(z["ante"] == a) & ~z["won"]].mean() for a in (3, 4, 5)]
     each = [past[a] / past[a - 1] for a in (3, 4, 5)]
-    return f"""<li><b>中期输得最多，先从这里找。</b>全部开局里，{past[2] - past[5]:.0%} 输在第 3 到第 5 底注，第 6 到第 8 底注只有 {past[5] - past[8]:.0%}。后期剩的空间不大：第 8 底注就算全过，通关也只到 {pct(past[7], 1)}。中期每个底注现在过 {min(each):.0%} 到 {max(each):.0%}，要是都到 90%，别的不变，通关能到 {past[8] * 0.9 ** 3 / np.prod(each):.0%} 左右。没过的局，进 Boss 门时主力就比过了的低 {min(gap):.0f} 到 {max(gap):.0f} 级。商店里单独改一步，上次试过 86 类，没有一类更好，所以要找几步连着的打法。</li>"""
+    return f"""<li><b>中期输得最多，先从这里找。</b>全部开局里，{past[2] - past[5]:.0%} 输在第 3 到第 5 底注，第 6 到第 8 底注只有 {past[5] - past[8]:.0%}。后期剩的空间不大：第 8 底注就算全过，通关也只到 {pct(past[7], 1)}。中期每个底注现在过 {min(each):.0%} 到 {max(each):.0%}，要是都到 90%，别的不变，通关能到 {past[8] * 0.9 ** 3 / np.prod(each):.0%} 左右。没过的局，进 Boss 门时主力就比过了的低 {min(gap):.0f} 到 {max(gap):.0f} 级。</li>
+{EARLY_NEXT()}"""
+
+
+def EARLY_NEXT():
+    """往前追：前两个底注的钱。"""
+    some, _ = got.early(NOW)
+    if not some:
+        return ""
+    return f"""<li><b>再往前追，根子多半在前两个底注的钱。</b>打过第 2 底注时最穷的五分之一，后来通关 {pct(some[0][4])}，最富的五分之一 {pct(some[-1][4])}。见不见得到隐者有手气，怎么花是它能管的：先留住利息，还是先买天体包；多开几个塔罗包找隐者，值不值；哪些标签值得跳。商店里单独换一步，上次试过 86 类，没有一类更好，所以这次要几步连着换，从头打到底。</li>"""
 
 
 def next_part():

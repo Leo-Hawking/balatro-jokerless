@@ -20,6 +20,7 @@ TITLE = "第一版总结，通关率从哪来"
 NOW = "r1-new"  # 归因量的是哪个版本
 COLOR = {"牌型等级": "--s1", "玻璃牌": "--s2", "钢铁牌": "--s3", "别的强化": "--s4", "闪箔、镭射、多彩": "--s5", "红封": "--s7"}
 ORDER = [*COLOR]
+CASH_COLOR = {"隐者": "--s2", "打过盲注": "--s1", "利息": "--s3", "剩下的出牌次数": "--s4", "标签": "--s5", "别的": "--s7"}
 LEVEL_COLOR = {"天体包": "--s1", "货架上的星球牌": "--s2", "蓝封": "--s3", "女祭司、愚者": "--s4", "跳过盲注的标签": "--s5"}
 say = lambda v, k=1: f"{minus(f'{v[0]:+.{k}f}')} ±{v[1]:.{k}f}"
 more = lambda v, k=1: f"{v[0]:.{k}f} ±{v[1]:.{k}f}"  # 前面已经写了“多”，不再带加号
@@ -184,24 +185,51 @@ def without_part():
         return '<h2 id="without">拿走一样，通关率掉多少</h2><p>（还在跑）</p>'
     base = (got.usual(NOW)[1] == 24).mean()
     low = min(a[0] - a[1] for _, _, a, _ in rows)
+    few = f"同样 {got.GAMES:,} 个开局，照常打通关 {pct(base, 1)}。每次只在商店里拿走一样。横线是 95% 误差，灰的是误差里含零。"
     ticks = [*range(int(low // 5) * 5, 6, 5)]
     marks = [(k, [(a[0], "--s1" if a[0] + a[1] < 0 else "--s0", False)], (a[0] - a[1], a[0] + a[1], "--s1" if a[0] + a[1] < 0 else "--s0"), [(f"{p:.1%}", "通关"), (say(a), "个百分点"), (say(b, 2), "个底注")]) for k, p, a, b in rows]
     return f"""
 <h2 id="without">拿走一样，通关率掉多少</h2>
 {WITHOUT_SAYS(rows, base)}
-{figure("少了这一样，通关变了几个百分点", f"同样 {got.GAMES:,} 个开局，照常打通关 {pct(base, 1)}。每次只在商店里拿走一样，别的不动，也不重新训练。横线是 95% 误差，灰的是误差里含零。", dots(marks, ticks[0], 5, ticks, lambda v: minus(f"{v:+d}") if v else "0", "每次拿走一样东西，通关率变化多少个百分点", left=250, step=32, mark=(0, "照常打")), table(["拿走什么", "通关", "通关变了，百分点", "多过几个底注"], [[k, pct(p, 1), say(a), say(b, 2)] for k, p, a, b in rows]))}
+{figure("少了这一样，通关变了几个百分点", few, dots(marks, ticks[0], 5, ticks, lambda v: minus(f"{v:+d}") if v else "0", "每次拿走一样东西，通关率变化多少个百分点", left=250, step=32, mark=(0, "照常打")), table(["拿走什么", "通关", "通关变了，百分点", "多过几个底注"], [[k, pct(p, 1), say(a), say(b, 2)] for k, p, a, b in rows]))}
+{MONEY_SAYS(rows)}
 """
 
 
 def WITHOUT_SAYS(rows, base):
-    must, some, none = [r for r in rows if r[2][0] < -8], [r for r in rows if r[2][0] >= -8 and r[2][0] + r[2][1] < 0], [r for r in rows if r[2][0] + r[2][1] >= 0]
-    names = lambda rs: "、".join(k for k, *_ in rs)
+    left, gone = {k: pct(p, 1) for k, p, _, _ in rows}, {k: more((-a[0], a[1])) for k, _, a, _ in rows}
     return f"""
-<p>同样的开局再打一遍，每次只拿走一样，别的不动，也不重新训练。掉得越多，说明现在的打法越离不开它；重新练过的话会用别的补回来一些，所以这是最多掉多少。为了省时间，除了“拆包时用手里的牌”那一行，都是关着它打的，所以照常打是 {pct(base, 1)}。</p>
+<p>同样的开局再打一遍，每次只拿走一样，别的不动，也不重新训练。掉得越多，说明现在的打法越离不开它。重新练过的话会用别的补回来一些，所以这是最多掉多少。这些都是关着“拆包时用手里的牌”打的，照常打通关 {pct(base, 1)}。</p>
 <ul>
-{f"<li><b>离不开的 {len(must)} 样：</b>" + "；".join(f"没有{k}，通关只剩 {pct(p, 1)}" for k, p, _, _ in must) + "。</li>" if must else ""}
-{f"<li><b>有用，但少了也能打：</b>{names(some)}，各掉 {min(-r[2][0] for r in some):.1f} 到 {max(-r[2][0] for r in some):.1f} 个百分点。</li>" if some else ""}
-{f"<li><b>看不出差别的：</b>{names(none)}。</li>" if none else ""}
+<li><b>星球牌和塔罗牌，少了哪种都赢不了。</b>没有店里的星球牌和天体包，通关只剩 {left["店里的星球牌和天体包"]}；只是没有天体包，剩 {left["天体包"]}。没有塔罗牌和塔罗包，剩 {left["塔罗牌和塔罗包"]}。</li>
+<li><b>再往下，掉得最多的是挣钱和花钱的办法。</b>不能刷新货架，剩 {left["刷新货架"]}；没有优惠券，剩 {left["优惠券"]}；没有隐者，剩 {left["给钱的隐者"]}。隐者一种牌就值 {gone["给钱的隐者"]} 个百分点，比玻璃牌还多。</li>
+<li><b>强化里，玻璃牌最要紧。</b>没有玻璃牌掉 {gone["玻璃牌（正义）"]}，没有蓝封掉 {gone["蓝封（标准包里的蓝封牌、通灵）"]}，没有钢铁牌掉 {gone["钢铁牌（战车）"]}，不能抄牌掉 {gone["抄牌（死神、神秘生物）"]}。</li>
+<li><b>拿走也不疼的：</b>倒吊人掉 {gone["倒吊人"]}，四张改花色的牌掉 {gone["四张改花色的牌"]}。它现在很少成套地删牌、改花色，所以少了也没什么；这不等于这两样没用。</li>
+</ul>"""
+
+
+def MONEY_SAYS(rows):
+    """隐者为什么值这么多：钱从哪来，花到哪去。"""
+    x, old = got.money(NOW), got.money("ladder-1")
+    if not x or not old:
+        return ""
+    total = lambda d, side=got.EARN: sum(d[k] for k in side)
+    span, both = range(2, 8), range(3, 8)  # 第 1 底注刚起步，第 8 底注打过 Boss 就结束，没有奖金，都不算进平均
+    share = lambda k: sum(x[a][k] for a in span) / sum(total(x[a]) for a in span)
+    spent = lambda k: sum(x[a][k] for a in span) / sum(total(x[a], got.SPEND) for a in span)
+    was, now = (np.mean([total(d[a]) for a in both]) for d in (old, x))
+    up = {k: np.mean([x[a][k] - old[a][k] for a in both]) for k in got.EARN}
+    top = sorted((k for k in up if k != "别的"), key=lambda k: -up[k])[:3]
+    per = [x[a]["隐者"] for a in span]
+    chart = stack([(f"第 {a} 底注", [max(x[a][k], 0) for k in CASH_COLOR], []) for a in x], pieces(CASH_COLOR), "每个底注平均进账几元，来自哪里", left=90, top=max(total(d) for d in x.values()), fmt=lambda v: f"{v:.0f}", total=lambda v: f"{v:.0f} 元")
+    flows = [[k, *(minus(f"{x[a][k]:.1f}") for a in x)] for k in (*got.EARN, *got.SPEND)]
+    return f"""
+<h3>隐者为什么值这么多</h3>
+<p><b>它是最大的一笔活钱。</b>隐者让手里的钱翻倍，最多加 20 元。从第 2 底注起，每个底注靠它进账 {min(per):.0f} 到 {max(per):.0f} 元，占全部进账的 {share("隐者"):.0%}；利息占 {share("利息"):.0%}。</p>
+{figure("每个底注平均进账几元，来自哪里", "只算打过这个底注的局。从上一个 Boss 打完的商店算起，到这个 Boss 的奖金为止。", chart, table(["元", *(f"第 {a} 底注" for a in x)], flows), legend([(k, c) for k, c in CASH_COLOR.items()]))}
+<ul>
+<li><b>钱花在哪：</b>刷新货架 {spent("刷新货架"):.0%}，天体包 {spent("天体包"):.0%}，塔罗包 {spent("塔罗包"):.0%}，货架上的塔罗牌 {spent("货架上的塔罗牌"):.0%}，优惠券 {spent("优惠券"):.0%}。越往后花在刷新上的越多，第 3 底注 {x[3]["刷新货架"]:.0f} 元，第 7 底注 {x[7]["刷新货架"]:.0f} 元。</li>
+<li><b>比第一个完整打八个底注的版本会挣钱。</b>第 3 到第 7 底注，平均每个底注进账 {was:.0f} 元 → {now:.0f} 元，多出来的主要是{"、".join(f"{k}（+{up[k]:.1f}）" for k in top)}。</li>
 </ul>"""
 
 
@@ -275,9 +303,13 @@ def SWAP_SAYS(both):
     out = []
     for what, x in both.items():
         new, play, shop, old = (x[k][0] for k in (("新", "新"), ("新", "旧"), ("旧", "新"), ("旧", "旧")))  # 都是新的；只有出牌是新的；只有商店是新的；都是旧的
-        more_ = "商店" if shop > play else "出牌"
-        out.append(f"<li><b>和“{what}”比：</b>旧的两个网络通关 {pct(old, 1)}。只换上新的商店到 {pct(shop, 1)}，只换上新的出牌到 {pct(play, 1)}，两个都换到 {pct(new, 1)}。{more_}涨得更多。</li>")
-    return f"<p>出牌和商店是两个网络，可以各换回以前的，看涨的那些主要是谁的功劳。</p><ul>{''.join(out)}</ul>"
+        z = np.load(got.OUT / f"swap-{NOW}-{[*got.STAGES].index(what)}.npz")
+        gap = rounds.versus(z["旧出牌，新商店"] == 24, z["新出牌，旧商店"] == 24)
+        who = "商店是大头" if gap[0] > gap[1] else "出牌是大头" if gap[0] < -gap[1] else "两边差不多"
+        added = (new - old) / (shop + play - 2 * old)
+        end = "比各自涨的加起来多得多：好牌组要配上会打的，会打也要有好牌组" if added > 1.5 else "差不多就是两边各自涨的加起来"
+        out.append(f"<li><b>和“{what}”比，{who}。</b>旧的两个网络通关 {pct(old, 1)}。只换上新的商店，{pct(shop, 1)}；只换上新的出牌，{pct(play, 1)}（两者相差 {more(gap)}）。两个都换，{pct(new, 1)}，{end}。</li>")
+    return f"<p>出牌和商店是两个网络，可以各换回以前的，看涨的那些是谁的功劳。它们是一起练出来的，拆开配会吃点亏，所以只看大概。</p><ul>{''.join(out)}</ul>"
 
 
 ROUNDS = {  # 考试的名目 → (图里叫什么, 怎么来的)
@@ -342,9 +374,9 @@ def TRAIN_SHORT():
 
 
 def WITHOUT_SHORT(rows):
-    """拿走一样：掉得最多的三样，和看不出掉的。"""
-    big, none = rows[:3], [k for k, _, a, _ in rows if a[0] + a[1] >= 0]
-    return "，".join(f"没有{k}，通关只剩 {pct(p, 1)}" for k, p, _, _ in big) + "。" + (f"有 {len(none)} 样拿走看不出差别。" if none else "")
+    """拿走一样，一句话。"""
+    left = {k: pct(p, 1) for k, p, _, _ in rows}
+    return f"没有星球牌，或者没有塔罗牌，通关都只剩 {left['店里的星球牌和天体包']}。再往下是挣钱和花钱的办法：不能刷新货架剩 {left['刷新货架']}，没有优惠券剩 {left['优惠券']}，没有隐者剩 {left['给钱的隐者']}，都比没有玻璃牌（{left['玻璃牌（正义）']}）更伤。"
 
 
 def TRAIN_SAYS(ends, gain, counts):

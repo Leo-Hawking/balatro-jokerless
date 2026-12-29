@@ -85,6 +85,30 @@ def test_offers_match_the_log(tmp_path, monkeypatch):
     assert sum(round(k * p) for some in got["优惠券"].values() for k, p in some) == bought and all(0 <= p <= 1 for some in got["优惠券"].values() for _, p in some)
 
 
+def test_money_adds_up(monkeypatch):
+    """钱从哪来、花到哪：每一局进账减花销，正好是手里多出来的钱（purse 里自己核对）；刷新、优惠券、隐者和标签的数，和动作记录里数的一样。"""
+    start, rng, want, seen = {"dollars": 150}, random.Random(3), Counter(), Counter()
+    monkeypatch.setattr(A, "Env", lambda root: Env(root, start, EASY))
+    for root in range(7_700, 7_730):
+        env, log = Env(root, start, EASY), []
+        while (legal := env.legal_actions()) and len(log) < 200:
+            a, o = rng.choice([a for a in legal if a[0] != "leave_shop" or rng.random() < 0.3] or legal), env.observe()
+            env.step(a)
+            log.append(a)
+            want["刷新货架"] += o["reroll_cost"] * (a[0] == "reroll")
+            want["优惠券"] += o["shop_vouchers"][a[1]][1] if a[0] == "buy_voucher" else 0
+            want["标签"] += env.observe()["dollars"] - o["dollars"] if a[0] == "skip_blind" else 0
+            if a[0] == "use" and o["consumables"][a[1]][0] == "c_hermit":
+                want["隐者"] += min(o["dollars"], 20)
+                seen["隐者"] += 1
+        rows = A.purse((root, log)).sum(0)
+        for k in want:
+            seen[k + "账"] += rows[[*A.EARN, *A.SPEND].index(k)]
+        assert rows[A.EARN.index("利息")] <= 20 * len(log) and rows[A.EARN.index("打过盲注")] > 0
+    assert seen["隐者"] > 3 and seen["刷新货架账"] == want["刷新货架"] > 0 and seen["优惠券账"] == want["优惠券"] > 0
+    assert seen["隐者账"] >= want["隐者"] > 0 and seen["标签账"] >= want["标签"] > 0  # 账里还有买下就用、包里拿的隐者，和打过 Boss 才给钱的投资标签
+
+
 def test_two_ways_of_losing(tmp_path, monkeypatch):
     """几场编出来的 Boss 战：凑没凑出主力、过没过，数得对。"""
     monkeypatch.setattr(A, "OUT", tmp_path)

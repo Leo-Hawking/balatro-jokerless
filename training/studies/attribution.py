@@ -1,10 +1,12 @@
-"""第一版归因：通关率是从哪来的。都不训练，五块分开量。
+"""第一版归因：通关率是从哪来的。都不训练，六块分开量。
 
     python -m training.studies.attribution score mean0     # 从存好的牌局重放：Boss 那一手的分是哪几样乘出来的，等级、强化牌又是从哪来的。只用处理器，几秒；ladder-0 到 ladder-6 也行
     python -m training.studies.attribution without mean0   # 从策略手里一样一样拿走，同样的开局再打一遍，通关率各掉多少
     python -m training.studies.attribution ladder          # 每个阶段练完的策略，都打同一批开局
     python -m training.studies.attribution lifts mean0     # 一路上 Boss 过关率涨的部分，等级、强化牌、优惠券、打法各占多少。要先 score 过 ladder-1 到 ladder-6 和这个版本，约半分钟
     python -m training.studies.attribution swap mean0      # 出牌、商店各换回以前的，两种以前：刚开始冲第 8 底注时的，和通关率翻倍之前的
+    python -m training.studies.attribution purse mean0     # 重放存好的牌局：钱从哪来，花到哪去。只用处理器，约半分钟；ladder-0 到 ladder-6 也行
+    python -m training.studies.attribution gift mean0      # 同样的开局，只是多给 10 元、20 元，再打一遍
     python -m training.studies.attribution tell mean0      # 只读存好的结果，打印几张表
 
 开局都是 rounds.py 考试用的那 8,192 个的前 GAMES 个，所以每一行都能成对地比。
@@ -28,8 +30,8 @@ from balatro_rl import HANDS, Env
 from .. import rounds, text
 from ..ante_two import DATA
 from ..crew import Crew, drive
-from ..encoding import CODE, NEED, C, H, table
-from ..replay import goods
+from ..encoding import CODE, NEED, TAROTS, C, H, table
+from ..replay import goods, item_of
 from ..runner import PLANET_HAND, SKIPS, Stock
 from ..schools import pair
 from ..shopnet import PENDING, allowed, barred
@@ -491,7 +493,113 @@ def told_lifts(name):
     return [f"{a} → {b}：第 3 到 8 底注的 Boss 过关率 " + "，".join(f"{x:.0%}→{y:.0%}" for x, y in passed) + "。涨的部分：" + "，".join(f"{k} {v:.0%} ±{100 * e:.0f}" for k, (v, e) in some.items()) for a, b, some, passed in lifted(name)]
 
 
-# ---------------------------------------------------------------- 六、从存好的结果里算数，报告也用这几个
+# ---------------------------------------------------------------- 六、钱从哪来，花到哪去
+
+EARN = ("打过盲注", "剩下的出牌次数", "利息", "隐者", "标签", "别的")  # 别的：黄金牌、幸运牌、卖掉的消耗牌、火祭，还有 Boss 扣掉的
+SPEND = ("天体包", "塔罗包", "标准包", "幻灵包", "货架上的星球牌", "货架上的塔罗牌", "优惠券", "刷新货架", "别的花销")
+_PACK, _PRIZE, INVEST = dict(zip(("celestial", "arcana", "standard", "spectral"), SPEND)), {b["key"]: b["dollars"] for b in table("blinds")}, 25  # 投资标签一张给几元
+
+
+def purse(job):
+    """一局的账：第 1 到 8 底注，每一样进账、花销各几元，8 × (EARN + SPEND)。从打过上一个 Boss 以后的店算起，到这个 Boss 的奖金为止。每一步的钱都对得上。"""
+    root, log = job
+    env, rows = Env(int(root)), np.zeros((8, len(EARN) + len(SPEND)))
+    o = env.observe()
+    for a in log:
+        kind, item, before = a[0], item_of(o, a), o["dollars"]
+        put = lambda what, x, side=EARN: rows.__setitem__((k := min(max(o["ante"], 1), 8) - 1, j := side.index(what) + len(EARN) * (side is SPEND)), rows[k, j] + x)  # noqa: B023
+        cost = 0
+        if kind == "open_pack":
+            cost, what = o["shop_packs"][a[1]][1], _PACK[item.split("_")[1]]
+        elif kind in ("buy_card", "buy_and_use"):
+            cost, what = o["shop"][a[1]][1], "货架上的星球牌" if item in PLANET_HAND else "货架上的塔罗牌" if item in TAROTS else "别的花销"
+        elif kind == "buy_voucher":
+            cost, what = o["shop_vouchers"][a[1]][1], "优惠券"
+        elif kind == "reroll":
+            cost, what = o["reroll_cost"], "刷新货架"
+        elif kind == "reroll_boss":
+            cost, what = 10, "别的花销"
+        if cost:
+            put(what, cost, SPEND)
+        won = [e for e in env.step(a)[2] if e[0] == "blind_defeated"]
+        after = env.observe()
+        gain = after["dollars"] - before + cost
+        for _, blind, income in won:
+            spare, rest = o["hands_left"] - 1, income - _PRIZE[blind] - (o["hands_left"] - 1)
+            for name, x in zip(EARN, (_PRIZE[blind], spare, rest % INVEST, 0, rest // INVEST * INVEST)):  # 利息最多 20 元，所以 25 的整数倍都是投资标签
+                put(name, x)
+            gain -= income
+        put("隐者" if item == "c_hermit" and kind != "buy_card" else "标签" if kind == "skip_blind" else "别的", gain)
+        o = after
+    assert abs(rows[:, : len(EARN)].sum() - rows[:, len(EARN) :].sum() - (o["dollars"] - Env(int(root)).observe()["dollars"])) < 1e-6
+    return rows
+
+
+def purses(name, workers=8):
+    """name 同 score。每局的账存成 purse-名目.npz：8,192 局 × 8 个底注 × 每一样。"""
+    at, begun = OUT / f"{name}.npz" if name.startswith("ladder-") else rounds.path(name), time.time()
+    x, logs = np.load(at), pickle.loads(gzip.decompress(at.with_name(f"{name}-logs.pkl.gz").read_bytes()))
+    with multiprocessing.get_context("fork").Pool(workers) as pool:
+        rows = np.stack(pool.map(purse, zip(x["root"], logs), chunksize=32))
+    np.savez_compressed(OUT / f"purse-{name}.npz", rows=rows.astype(np.float32), stage=x["stage"])
+    print(f"{name}：{len(rows):,} 局的账，{time.time() - begun:.0f} 秒", flush=True)
+
+
+def money(name):
+    """每个底注平均进账、花销各几元，只算打过这个底注的局：{底注: {名目: 元}}。没算过就是空的。"""
+    if not (f := OUT / f"purse-{name}.npz").exists():
+        return {}
+    z = np.load(f)
+    rows, stage = z["rows"], z["stage"]
+    return {a: dict(zip((*EARN, *SPEND), rows[stage >= 3 * a, a - 1].mean(0).tolist())) for a in range(1, 9) if (stage >= 3 * a).sum() >= 50}
+
+
+def early(name, ante=2, far=5, groups=5):
+    """打过第 ante 底注时手里的钱，和后来怎么样。返回 ([(几局, 平均几元, 主力几级, 后来过第 far 底注的, 通关的)]，按钱从少到多分 groups 堆；
+    {主力几级: (几局, 钱少的一半后来过第 far 底注的, 钱多的一半)})，等级一样再比，钱就不是跟着等级变的。"""
+    if not (f := OUT / f"purse-{name}.npz").exists():
+        return [], {}
+    z, q = np.load(f), np.load(OUT / f"score-{name}.npz")
+    rows, stage = z["rows"][:, :ante], z["stage"]
+    on = stage >= 3 * ante
+    cash, level = Env(0).observe()["dollars"] + rows[..., : len(EARN)].sum((1, 2)) - rows[..., len(EARN) :].sum((1, 2)), np.zeros(len(stage))
+    at = q["ante"] == ante
+    level[q["game"][at]] = q["most"][at]
+    pile = np.digitize(cash, np.quantile(cash[on], np.arange(1, groups) / groups))
+    some = [(int(k.sum()), float(cash[k].mean()), float(level[k].mean()), float((stage[k] >= 3 * far).mean()), float((stage[k] == 24).mean())) for g in range(groups) if (k := on & (pile == g)).any()]
+    same = {}
+    for v in np.unique(level[on]):
+        k = on & (level == v)
+        rich = cash >= np.median(cash[k])
+        if k.sum() >= 1000:
+            same[int(v)] = (int(k.sum()), *(float((stage[k & half] >= 3 * far).mean()) for half in (~rich, rich)))
+    return some, same
+
+
+GIFTS = (10, 20)
+
+
+def gift(name, games=GAMES):
+    """同样的开局，一开始多几元，别的不变：钱本身值多少。和 without 一样关着“拆包时用手里的牌”，所以和 usual 比。"""
+    if (f := OUT / f"gift-{name}.npz").exists():
+        return
+    runs, roots = np.load(rounds.path(name))["runs"].tolist(), rounds.openings()[:games]
+    nets, stock, start = pair(runs[0] if len(runs) == 1 else runs), min(goods(runs[0]), SKIPS), Env(0).observe()["dollars"]
+    got = [play(nets, [(r, {"dollars": start + d}, 1.0, 0, stock) for r in roots], stock) for d in GIFTS]
+    np.savez_compressed(f, stage=np.array(got), gifts=np.array(GIFTS))
+    print(f"{name}：" + "，".join(f"多给 {d} 元 {(s == 24).mean():.2%}" for d, s in zip(GIFTS, got)), flush=True)
+
+
+def gifted(name):
+    """[(多给几元, 通关率, (多通关几个百分点, 误差), (多过几个底注, 误差))]，没打过就是空的。"""
+    if not (f := OUT / f"gift-{name}.npz").exists():
+        return []
+    z = np.load(f)
+    base = usual(name)[1][: z["stage"].shape[1]]
+    return [(int(d), float((s == 24).mean()), rounds.versus(s == 24, base == 24), rounds.versus(s // 3, base // 3, 1)) for d, s in zip(z["gifts"], z["stage"])]
+
+
+# ---------------------------------------------------------------- 七、从存好的结果里算数，报告也用这几个
 
 
 def factors(name, ante=8, won=True):
@@ -567,15 +675,13 @@ def misses(name, since=3):
 
 
 def taken(name):
-    """拿走一样东西：[(名目, 通关率, (通关变了几个百分点, 误差), (多过几个底注, 误差))]，掉得最多的在前。会“拆包时用手里的牌”的版本，关掉它也算一样。"""
+    """拿走一样东西：[(名目, 通关率, (通关变了几个百分点, 误差), (多过几个底注, 误差))]，掉得最多的在前。"""
     f = OUT / f"without-{name}.npz"
     if not f.exists():
         return []
     z = np.load(f)
     base = usual(name)[1][: z["stage"].shape[1]]
-    full = rounds.stage(name)[: len(base)]
-    row = lambda k, s, b: (k, float((s == 24).mean()), rounds.versus(s == 24, b == 24), rounds.versus(s // 3, b // 3, 1))
-    rows = [row(str(k), s, base) for k, s in zip(z["cases"], z["stage"])] + ([row("拆包时用手里的牌", base, full)] if (base != full).any() else [])
+    rows = [(str(k), float((s == 24).mean()), rounds.versus(s == 24, base == 24), rounds.versus(s // 3, base // 3, 1)) for k, s in zip(z["cases"], z["stage"])]
     return sorted(rows, key=lambda r: r[2][0])
 
 
@@ -625,12 +731,17 @@ def tell(name):
     for what in BEFORE:
         if x := swapped(name, what):
             out += ["", *text.table([f"旧的是“{what}”", "通关", "平均过几个底注"], [[f"{a}出牌，{b}商店", f"{p:.1%}", f"{m:.2f}"] for (a, b), (p, m) in x.items()])]
+    if x := money(name):
+        out += ["", *text.table(["每个底注几元", *(f"第 {a} 底注" for a in x)], [[k, *(f"{v[k]:.1f}" for v in x.values())] for k in (*EARN, *SPEND)])]
+        some, same = early(name)
+        out.append("打过第 2 底注时手里的钱：" + "，".join(f"{c:.0f} 元（{n:,} 局，{v:.1f} 级）过第 5 底注 {p:.0%}、通关 {w:.0%}" for n, c, v, p, w in some) + "。等级一样，钱少的一半和多的一半过第 5 底注：" + "，".join(f"{v} 级 {p:.0%} 对 {r:.0%}" for v, (_, p, r) in same.items()))
+    out += [f"开局多给 {d} 元：通关 {p:.1%}，{say(a, 1)} 个百分点，多过 {say(b)} 个底注" for d, p, a, b in gifted(name)]
     return out
 
 
 def main():
     what, names = (sys.argv[1] if len(sys.argv) > 1 else "tell"), sys.argv[2:] or ["mean0"]
-    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
+    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "purse": lambda: [purses(n) for n in names], "gift": lambda: [gift(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
 
 
 if __name__ == "__main__":

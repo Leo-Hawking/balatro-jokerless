@@ -16,7 +16,7 @@ from training.baselines import chase  # noqa: E402
 from training.decks import altered, of_rank, random_start  # noqa: E402
 from training.dig import COSTLY, DEATH, LUCK, advise, copying, sight  # noqa: E402
 from training.encoding import DEVICE, MASKS, N_HAND, N_SUB, Raw, encode, reshaped  # noqa: E402
-from training.gifts import holding  # noqa: E402
+from training.studies.gifts import holding  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.ppo import pick, think, update  # noqa: E402
 from training.runner import Game, by_value, play_all  # noqa: E402

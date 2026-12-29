@@ -15,7 +15,7 @@ import torch
 from .ante_two import DATA, snapshot
 from .crew import Crew, contest
 from .models import PlayNet, revive
-from .pilots import versus
+from .studies.pilots import versus
 from .replay import goods
 from .shopnet import ShopNet
 from .splits import DEV_PILOT

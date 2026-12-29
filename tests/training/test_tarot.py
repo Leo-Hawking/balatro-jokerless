@@ -11,7 +11,7 @@ from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env  # noqa:
 
 from training import splits  # noqa: E402
 from training.baselines import chase  # noqa: E402
-from training.confirm_tarot import GAMES, buyer, no_packs, saver  # noqa: E402
+from training.studies.confirm_tarot import GAMES, buyer, no_packs, saver  # noqa: E402
 from training.encoding import BOSS, DEVICE, HELD, MASKS, N_HAND, N_SUB, NUMS, SLOTS, T, TAROTS, encode, features, sense  # noqa: E402
 from training.evaluate import greedy, run  # noqa: E402
 from training.joint import Track, rollout  # noqa: E402
@@ -20,10 +20,10 @@ from training.ppo import ratio_error  # noqa: E402
 from training.replay import SLOT, describe, play, show, tally  # noqa: E402
 from training.runner import PLANET_HAND, Game, play_all  # noqa: E402
 from training.shopnet import ARCANA, FRESH, OLD_GLOB_F, OLD_ITEM_F, PACKS, SELL_AT, ShopNet, choices, shopping, visit  # noqa: E402
-from training.study import money, study  # noqa: E402
+from training.studies.study import money, study  # noqa: E402
 from training.tarot import AIMED, AIMS, FREE, USELESS, aim_packs, allowed, apply, as_opening, look, options, rows, search, worth  # noqa: E402
-from training.tarot_evidence import timing as check_timing, ways  # noqa: E402
-from training.tarot_study import buying, ledger, showdowns, targets, timing  # noqa: E402
+from training.studies.tarot_evidence import timing as check_timing, ways  # noqa: E402
+from training.studies.tarot_study import buying, ledger, showdowns, targets, timing  # noqa: E402
 
 
 def random_deck(rng, share):
@@ -363,7 +363,7 @@ def test_ledgers_balance():
 def test_second_copy_of_a_held_tarot_is_counted(monkeypatch):
     """用掉一张皇后，手里还有一张，再到商店里用愚者复制出一张：也算拿到一张，账才对得上。"""
     start = {"vouchers": ["v_crystal_ball"], "consumables": ["c_empress", "c_empress", "c_fool"], "levels": {h: 20 for h in HANDS}}  # 水晶球：3 个槽位
-    monkeypatch.setattr("training.tarot_study.Env", lambda root: Env(root, start))
+    monkeypatch.setattr("training.studies.tarot_study.Env", lambda root: Env(root, start))
     c, uses = ledger([0], [[("play_blind",), ("use", 0, 1), ("play", 31), ("use", 1, None)]])
     assert c["got", "c_empress"] == 1 and c["idle", "c_empress"] == 2 and c["used", "c_fool", "shop"] == len(uses) == 1
 

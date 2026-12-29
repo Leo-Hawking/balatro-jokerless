@@ -5,7 +5,7 @@
     python -m training.replay A2-Ws8-s1 --root 1100003  # 逐步打印一局
     python -m training.replay J-Ws7warm50ks14long-s24-practice   # 联合训练的策略，商店由商店网络决定
     python -m training.replay chase --two               # 手写规则打两个底注；G2 是第一底注的手写规则
-    python -m training.replay T8-T43-s51-line2 --root 1100003    # 整局训练的策略，打到输为止。各底注的统计用 training.journey
+    python -m training.replay T8-T43-s51-line2 --root 1100003    # 整局训练的策略，打到输为止。各底注的统计用 training.studies.journey
 """
 
 import argparse
@@ -20,7 +20,7 @@ from .ante_two import snapshot
 from .baselines import chase, rule
 from .evaluate import greedy, place
 from .models import PlayNet, revive
-from .report import card, table
+from .text import card, table
 from .runner import BUILDS, PLANET_HAND, Game, Stock, b0, b1, entry_name, play_all
 from .shopnet import ShopNet, shopping
 from .splits import DEV_PILOT
@@ -264,7 +264,7 @@ def main():
     parser.add_argument("--build", choices=list(BUILDS), help="换一种商店规则")
     args = parser.parse_args()
     full = args.run.startswith("T8-")
-    assert args.root or not full, "整局训练的统计请用 python -m training.journey"
+    assert args.root or not full, "整局训练的统计请用 python -m training.studies.journey"
     two = args.two or args.run.startswith(("A2-", "J-", "T-"))
     build = BUILDS[args.build or ("value" if two else "b0")]
     roots = [args.root] if args.root else DEV_PILOT

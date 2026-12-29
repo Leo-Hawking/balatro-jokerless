@@ -2,7 +2,7 @@
 
     python -m training.ante_one --route W --seed 1          # 约 1 分钟
     python -m training.ante_one --route W --seed 1 --warmup 50000 --tag warm50k
-    python -m training.report W-s1 W-s1-warm50k             # 对比两次运行，立即出结果
+    python -m training.reporting.report W-s1 W-s1-warm50k             # 对比两次运行，立即出结果
 
 结果写进 data/training/<编号>/：run.md 是实验记录，metrics.jsonl 每次更新一行，evals.jsonl 每个检查点一行，
 roots_*.npz 是逐根结果，policy_*.pt 是策略快照。

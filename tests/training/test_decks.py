@@ -12,7 +12,8 @@ torch = pytest.importorskip("torch")
 
 from balatro_rl import SUITS, Env  # noqa: E402
 
-from training import joint, special, splits  # noqa: E402
+from training import joint, splits  # noqa: E402
+from training.studies import special  # noqa: E402
 from training.baselines import chase  # noqa: E402
 from training.decks import PLAIN, random_start  # noqa: E402
 from training.encoding import DEVICE, encode  # noqa: E402

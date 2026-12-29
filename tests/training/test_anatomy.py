@@ -6,8 +6,8 @@ import numpy as np
 import torch
 from balatro_rl import Env
 
-from training import anatomy, fire
-from training.anatomy import COLUMNS, FACTORS, Table, factors, fights, hazard, why
+from training.studies import anatomy, fire
+from training.studies.anatomy import COLUMNS, FACTORS, Table, factors, fights, hazard, why
 from training.crew import tour
 from training.models import PlayNet
 from training.encoding import DEVICE, MASKS

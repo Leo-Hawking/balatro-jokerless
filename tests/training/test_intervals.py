@@ -5,9 +5,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from training import relay  # noqa: E402
-from training.confirm import interval  # noqa: E402
-from training.confirm_full import cleared, luck  # noqa: E402
+from training.studies import relay  # noqa: E402
+from training.studies.confirm import interval  # noqa: E402
+from training.studies.confirm_full import cleared, luck  # noqa: E402
 
 
 def test_luck_matches_the_games():

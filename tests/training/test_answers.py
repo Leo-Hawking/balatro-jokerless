@@ -2,8 +2,9 @@
 
 import numpy as np
 
-from training import answers, report_answers
-from training.charts import lines
+from training.studies import answers
+from training.reporting import report_answers
+from training.reporting.charts import lines
 
 
 def test_cube_keeps_position_boss_and_arm():

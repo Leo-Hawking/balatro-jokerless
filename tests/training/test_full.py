@@ -12,11 +12,12 @@ torch = pytest.importorskip("torch")
 
 from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env  # noqa: E402
 
-from training import full_evidence, joint, splits, study, whatif  # noqa: E402
+from training.studies import full_evidence, study, whatif  # noqa: E402
+from training import joint, splits  # noqa: E402
 from training.baselines import chase  # noqa: E402
 from training.encoding import ANTE_COLS, BOSS, DEVICE, MASKS, N_HAND, N_SUB, NUMS, PICKS, SLOTS, TAROTS, WIDE, H, decks, encode, features, quick_features  # noqa: E402
 from training.joint import Config, Deep, Track, credit, rollout, scales, train  # noqa: E402
-from training.journey import FORGED, INCOME, LEVELS, SORTS, bosses, equal_levels, fights, homes, journey, ledger, missed, overview, supply, tale, tarots, wealth  # noqa: E402
+from training.studies.journey import FORGED, INCOME, LEVELS, SORTS, bosses, equal_levels, fights, homes, journey, ledger, missed, overview, supply, tale, tarots, wealth  # noqa: E402
 from training.models import Foresight, PlayNet, adopt, revive, shape, widen  # noqa: E402
 from training.ppo import judge, ratio_error  # noqa: E402
 from training.replay import play  # noqa: E402
@@ -432,7 +433,7 @@ def test_marks_in_real_hands(monkeypatch):
                             mine["line", "in"] += 1
                             mine["line", "out"] += action[1] >> i & 1
                             mine["line", "missed"] += not action[1] >> i & 1 and any(same(obs, swap, line[0][1]) for swap in swaps)
-    monkeypatch.setattr("training.journey.Env", lambda root, _, scale: Env(root, start, scale))
+    monkeypatch.setattr("training.studies.journey.Env", lambda root, _, scale: Env(root, start, scale))
     n, _ = journey(range(20), [game.log for game in live])
     assert mine["real out", "m_glass"] > 20 and mine["real in", "m_steel"] > mine["real out", "m_steel"] > 0
     assert mine == Counter({(way, m): sum(v for k, v in n.items() if k[2:] == (way, m)) for way, m in mine})

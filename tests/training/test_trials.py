@@ -9,12 +9,13 @@ import pytest
 import torch
 from balatro_rl import Env
 
-from training import confirm_curve, confirm_teach, each, ends, known, levels, vote
+from training.studies import confirm_curve, confirm_teach, each, ends, known, levels
+from training import vote
 from training.decks import PLAIN
 from training.encoding import DEVICE, encode
-from training.headstart import MIDDLE
+from training.studies.headstart import MIDDLE
 from training.joint import Track, rollout
-from training.journey import whole_deck
+from training.studies.journey import whole_deck
 from training.models import PlayNet
 from training.ppo import update
 from training.replay import goods, network, store

@@ -18,7 +18,7 @@ from training.crew import Crew, begin, contest, drive  # noqa: E402
 from training.encoding import BOSS_ANTE, DEVICE  # noqa: E402
 from training.joint import Config, Track, launcher, roll_on, tails  # noqa: E402
 from training.models import PlayNet  # noqa: E402
-from training.pool import FINAL, SHORT, Pool, Spot, spots_of, weights  # noqa: E402
+from training.pool import FINAL, SHORT, Pool, spots_of, weights  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.shopnet import ShopNet  # noqa: E402
 from training.tarot import decide  # noqa: E402

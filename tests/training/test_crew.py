@@ -16,7 +16,7 @@ import training.crew  # noqa: E402
 import training.evaluate  # noqa: E402
 import training.joint  # noqa: E402
 import training.replay  # noqa: E402
-from training import watch  # noqa: E402
+from training.studies import watch  # noqa: E402
 
 from training.crew import Crew, Squad, begin, contest, drive, tour  # noqa: E402
 from training.decks import altered  # noqa: E402

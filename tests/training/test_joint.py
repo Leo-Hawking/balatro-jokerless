@@ -12,17 +12,17 @@ from balatro_rl import HANDS, Env  # noqa: E402
 
 from training import splits  # noqa: E402
 from training.baselines import chase  # noqa: E402
-from training.bosses import beat, doors, fights, searched  # noqa: E402
+from training.studies.bosses import beat, doors, fights, searched  # noqa: E402
 from training.encoding import BOSS_ANTE, DEVICE  # noqa: E402
 from training.evaluate import run  # noqa: E402
 from training.joint import BOSSES, Config, Practice, Track, credit, rollout  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.ppo import ratio_error, update  # noqa: E402
-from training.probe import STRAIGHTS, ranked, reroll  # noqa: E402
+from training.studies.probe import STRAIGHTS, ranked, reroll  # noqa: E402
 from training.replay import SLOT, play, tally  # noqa: E402
 from training.runner import PLANET_HAND, Game, by_value, play_all  # noqa: E402
 from training.shopnet import N_CHOICES, PACKS, ShopNet, choices, encode_visits, shopping  # noqa: E402
-from training.study import full_name, habits, limits, money, study  # noqa: E402
+from training.studies.study import full_name, habits, limits, money, study  # noqa: E402
 
 
 def as_shop(rule):

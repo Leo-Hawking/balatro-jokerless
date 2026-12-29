@@ -88,7 +88,8 @@ def spots_of(job):
 
 def games(seed):
     """这次训练存好的牌局：它自己的两个版本、两个版本合成的那个，还有三个策略投票打的。每项是 (开局种子, 动作)。"""
-    from . import confirm_curve, vote  # 它们都要用到训练的代码，训练的代码又要用到这里，所以建库时才导入
+    from .studies import confirm_curve  # 它们都要用到训练的代码，训练的代码又要用到这里，所以建库时才导入
+    from . import vote  # 它们都要用到训练的代码，训练的代码又要用到这里，所以建库时才导入
 
     roots = confirm_curve.openings(seed)
     paths = [confirm_curve.path(seed, name, "-logs.pkl.gz") for name in (confirm_curve.PLAIN, confirm_curve.STEEP)] + [vote.OUT / who / f"{seed}-logs.pkl.gz" for who in ("mix", "plain", "steep", "both")]

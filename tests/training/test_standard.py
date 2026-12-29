@@ -16,9 +16,9 @@ from training.baselines import chase  # noqa: E402
 from training.decks import PLAIN, altered, of_rank, random_start  # noqa: E402
 from training.encoding import BOSS, CARDS, CODE, DEVICE, HIDDEN, MARKS, MASKS, N_DECK, N_SUB, PAD, SLOTS, TAROTS, TRIMS, encode, features  # noqa: E402
 from training.tarot import AIMED, EFFECT  # noqa: E402
-from training.gifts import holding  # noqa: E402
-from training.forks import another  # noqa: E402
-from training.journey import GROUPS, RAISED, added, fate, fortunes, journey, ledger, onto, overview, raised, supply, tale  # noqa: E402
+from training.studies.gifts import holding  # noqa: E402
+from training.studies.forks import another  # noqa: E402
+from training.studies.journey import GROUPS, RAISED, added, fate, fortunes, journey, ledger, onto, overview, raised, supply, tale  # noqa: E402
 from training.models import PlayNet, adopt  # noqa: E402
 from training.replay import TRIM, full_card, play, show  # noqa: E402
 from training.runner import PLANET_HAND, Game, play_all  # noqa: E402

@@ -10,7 +10,7 @@ torch = pytest.importorskip("torch")
 from training.crew import Crew, drive  # noqa: E402
 from training.encoding import DEVICE  # noqa: E402
 from training.joint import Track, follow, spending  # noqa: E402
-from training.lastshop import choose  # noqa: E402
+from training.studies.lastshop import choose  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.ppo import update  # noqa: E402
 from training.rewards import worths  # noqa: E402

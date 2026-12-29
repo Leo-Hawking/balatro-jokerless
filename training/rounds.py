@@ -1,10 +1,9 @@
-"""一轮一轮接着练：三次独立训练取平均，用同一批开局考试，和别的版本成对地比。
+"""一轮一轮接着练：校准起点，三次独立训练，参数取平均，用同一批开局考试，和别的版本成对地比。
 
-    python -m training.calibrate 起点                              # 开练前先校准价值头，存成“起点-fit”
-    python -m training.joint --start 起点-fit --seed 171 …          # 三次独立训练，参数见 docs/TRAINING.md
-    python -m training.rounds mean 新名字 运行名1 运行名2 运行名3    # 参数取平均，存成一次运行
-    python -m training.rounds exam 名目 运行名[,运行名,运行名]       # 考 8,192 局，写几个运行名就是一起投票；考过的不重考
-    python -m training.rounds tell 名目 名目 …                      # 各自的成绩，和第一个比多几个百分点
+    python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 75 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行
+    python -m training.rounds exam 名目 运行名[,运行名,运行名]        # 只考试：8,192 局，写几个运行名就是一起投票；考过的不重考
+    python -m training.rounds mean 新名字 运行名1 运行名2 运行名3     # 只取平均，存成一次运行
+    python -m training.rounds tell 名目 名目 …                       # 各自的成绩，和第一个比多几个百分点
 
 考试的开局是 CONFIRM11 的前 8,192 个，每一轮都用这一批，好成对地比；攒了几轮以后，再用后一半（--fresh）确认一次，那一半只用一次。
 规矩：一轮练完，成绩不比旧的差就换上；要说“涨了”，得在没用过的开局上，误差不含零。
@@ -13,19 +12,62 @@
 import argparse
 import gzip
 import pickle
+import subprocess
+import sys
 import time
 
 import numpy as np
 
 from .ante_two import DATA
-from .confirm_full import cleared
-from .confirm_plans import play_out
-from .report import table
+from .joint import Config
 from .schools import pair
 from .splits import CONFIRM11
+from .studies.confirm_full import cleared
+from .studies.confirm_plans import play_out
+from .text import table
 from .vote import merge
 
 OUT, HALF = DATA / "rounds", 8192
+UPDATES, KEEP = 22, 11  # 每次训练更新几次，每隔几次存一份好接着练
+RECIPE = (  # 第一版一直用的练法：全部动作都放开，1.5 倍曲线，每次更新 200 局普通开局、40 局送牌组、约 2,000 场从半路打的
+    f"--tarot 1 --standard 1 --spectral 1 --voucher 1 --skip 1 --goal 8 --curve exp1.5 --plans 1 --bonus 0 --practice 0 --recipe 3 --lam 0.9 --flow 1024 --brief 1 --dev pilot "
+    f"--updates {UPDATES} --check 1000 --save {KEEP} --first 0 --warm 4 --ramp 5 --lr 0.001 --shop_lr 0.001 --games 200 --gift 40 --drill door:1600,ante:400,blue:60"
+).split()
+
+
+def last(run):
+    """这次训练最近的存档是第几次更新，没有就是 0。"""
+    return max((int(p.stem.split("_")[1]) for p in (DATA / run).glob("policy_*.pt")), default=0)
+
+
+def study(start, seed, tag, pool, more=()):
+    """一次训练，返回运行名。断了就从最近的存档接着练，最多试 5 次。"""
+    run, log = Config(start=start, seed=seed, tag=tag, goal=8, tarot=1).name, OUT / f"{tag}-{seed}.txt"
+    for _ in range(5):
+        at = last(run)
+        if at >= UPDATES:
+            return run
+        if (DATA / run).exists() and not at:  # 第一份存档之前就断了，挪开重来
+            (DATA / run).rename(DATA / f"{run}-broken-{time.time():.0f}")
+        with log.open("a") as out:
+            subprocess.run([sys.executable, "-P", "-m", "training.joint", "--start", start, "--seed", str(seed), "--tag", tag, *RECIPE, "--pool", str(pool), *more, *(["--resume", str(at)] if at else [])], stdout=out, stderr=out, check=False)
+    raise SystemExit(f"{run} 断了 5 次，看 {log}")
+
+
+def go(start, tag, seeds, more=()):
+    """完整的一轮，返回取平均以后的运行名。"""
+    OUT.mkdir(exist_ok=True)
+    say, new = lambda text: print(time.strftime("%H:%M"), text, flush=True), f"T8-{tag}-mean"
+    if not last(f"{start}-fit"):
+        subprocess.run([sys.executable, "-P", "-m", "training.calibrate", start], check=True)
+        say("起点的价值头校准好了")
+    runs = []
+    for k, seed in enumerate(seeds):
+        runs.append(study(f"{start}-fit", seed, tag, 111 + k % 3, more))
+        say(f"{runs[-1]} 练完")
+    merge(new, runs)
+    exam(tag, [new])
+    return new
 
 
 def openings(fresh=False):
@@ -69,12 +111,16 @@ def tell(names, fresh=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["mean", "exam", "tell"])
+    parser.add_argument("what", choices=["go", "mean", "exam", "tell"])
     parser.add_argument("name")
     parser.add_argument("runs", nargs="*")
+    parser.add_argument("--seeds", type=int, nargs="+", help="每次训练一个编号，决定它打哪些开局。用过的不要再用")
+    parser.add_argument("--more", default="", help='再加给 training.joint 的参数，比如 "--handy 1 --last 12 --teach 12 --topic room"')
     parser.add_argument("--fresh", action="store_true", help="用 CONFIRM11 的后一半")
     args = parser.parse_args()
-    if args.what == "mean":
+    if args.what == "go":
+        go(args.name, args.runs[0], args.seeds, args.more.split())
+    elif args.what == "mean":
         merge(args.name, args.runs)
     elif args.what == "exam":
         exam(args.name, args.runs[0].split(","), args.fresh)

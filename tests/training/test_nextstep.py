@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from training import nextstep, report_next
+from training.studies import nextstep
+from training.reporting import report_next
 
 
 def test_halves_do_not_reward_luck():

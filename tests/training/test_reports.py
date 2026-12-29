@@ -4,8 +4,8 @@ import re
 
 import pytest
 
-from training import reports
-from training.charts import page
+from training.reporting import reports
+from training.reporting.charts import page
 
 
 @pytest.fixture

@@ -9,9 +9,9 @@ torch = pytest.importorskip("torch")
 
 from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env  # noqa: E402
 
-from training import ballots, relay, remade  # noqa: E402
+from training.studies import ballots, relay, remade  # noqa: E402
 from training.encoding import CODE, DEVICE, PAD, PICKS, WIDE  # noqa: E402
-from training.journey import whole_deck  # noqa: E402
+from training.studies.journey import whole_deck  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.shopnet import visit  # noqa: E402
 

@@ -13,7 +13,7 @@ from balatro_rl import EDITIONS, Env  # noqa: E402
 from training.baselines import chase  # noqa: E402
 from training import splits  # noqa: E402
 from training.encoding import CODE, DEVICE, WIDE, digits, upload  # noqa: E402
-from training.journey import copies, ghosts, journey, ledger, supply, tale  # noqa: E402
+from training.studies.journey import copies, ghosts, journey, ledger, supply, tale  # noqa: E402
 from training.models import PlayNet, adopt  # noqa: E402
 from training.replay import GHOST_NAME, play, show  # noqa: E402
 from training.rewards import worths  # noqa: E402

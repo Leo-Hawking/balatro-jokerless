@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from balatro_rl import Env
 
-from training import builds, ruler
+from training.studies import builds, ruler
 
 DECKS = {
     "Flush": [("Hearts", r, m, None, None) for r, m in ((3, None), (5, "m_glass"), (9, "m_mult"), (11, None), (14, "m_bonus"))] + [("Spades", 2, "m_steel", None, None), ("Clubs", 7, None, None, None), ("Spades", 12, None, None, None)],

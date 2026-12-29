@@ -55,7 +55,7 @@ cargo run --release -p balatro-diff -- --probe-check <dir> --jobs 4   # check th
 
 ### Watching a policy play
 
-`--games <file>` replaces the 20 generated games with recorded ones, one JSON object per line: `{"seed", "title", "actions", "notes"}`. Actions use the format of the Python training interface; `--probe-plan` converts the hand positions, because that interface lists face-down cards last. `training/live.py` writes such a file from trained policies.
+`--games <file>` replaces the 20 generated games with recorded ones, one JSON object per line: `{"seed", "title", "actions", "notes"}`. Actions use the format of the Python training interface; `--probe-plan` converts the hand positions, because that interface lists face-down cards last. `training/studies/live.py` writes such a file from trained policies.
 
 A fifth argument `show` makes the copies play slowly in 1280x720 windows, in Chinese. The first window plays the game's music and sounds at the default volume; the others are silent. One window takes about 4.8 seconds per action at `SPEED=2` and 2.8 at `SPEED=4`:
 

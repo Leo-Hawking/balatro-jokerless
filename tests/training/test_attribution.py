@@ -9,13 +9,13 @@ torch = pytest.importorskip("torch")
 
 from balatro_rl import Env  # noqa: E402
 
-from training import attribution as A  # noqa: E402
+from training.studies import attribution as A  # noqa: E402
 from training.crew import Crew, drive  # noqa: E402
 from training.encoding import DEVICE  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.runner import Stock  # noqa: E402
-from training.shopnet import PENDING, ShopNet, choices  # noqa: E402
+from training.shopnet import PENDING, ShopNet, called, choices  # noqa: E402
 from training.tarot import decide  # noqa: E402
 
 RICH, EASY, ROOTS = {"dollars": 80}, 0.003, range(7_500, 7_530)
@@ -54,6 +54,21 @@ def test_score_splits_into_factors(played):
     exact = np.mean([r["level"] - 1 == sum(r[f"l{i}"] for i in range(len(A.LEVEL_FROM))) for r in rows])
     assert exact > 0.8 and sum(r["l0"] + r["l2"] for r in rows) > 0
     assert all(r["n_m_glass"] <= sum(r[f"m_glass{i}"] for i in range(len(A.CARD_FROM))) for r in rows)  # 牌组里的玻璃牌都说得清来源
+    assert all(r["ups"] >= r["most"] >= sum(r[f"l{i}"] for i in range(len(A.LEVEL_FROM))) for r in rows)  # 最高一手的牌型，不会比升得最多的那种还高
+    assert any(r["most"] > sum(r[f"l{i}"] for i in range(len(A.LEVEL_FROM))) for r in rows) and all(r["earned"] > 0 for r in rows)
+
+
+def test_two_ways_of_losing(tmp_path, monkeypatch):
+    """几场编出来的 Boss 战：凑没凑出主力、过没过，数得对。"""
+    monkeypatch.setattr(A, "OUT", tmp_path)
+    ante, boss = np.array([2, 3, 3, 3, 8, 8]), np.array(["x", "x", "x", "y", "y", "y"])
+    won, mine, most = np.array([0, 0, 0, 1, 1, 0], bool), np.array([0, 0, 3, 3, 2, 9]), np.array([5, 3, 3, 3, 9, 9])
+    zero = np.zeros(6)
+    np.savez(tmp_path / "score-z.npz", ante=ante, boss=boss, won=won, most=most, kind=np.array(["Pair"] * 6), l0=mine, **{f"l{i}": zero for i in range(1, len(A.LEVEL_FROM))})
+    x = A.misses("z")
+    assert x["all"] == (3, pytest.approx(1 / 3)) and x["met"] == (pytest.approx(1 / 3), 0.5) and x["kinds"] == {"Pair": 1.0}  # 第 2 底注不算
+    assert x["antes"][0] == (3, 0.5, 0.0) and x["antes"][-1] == (8, 0.0, 1.0)
+    assert x["bosses"] == [("x", 2, 2, 0.5, 0.0, 0.0), ("y", 1, 3, 0.0, 0.5, 1.0)]
 
 
 def test_withheld_things_are_never_offered():
@@ -71,7 +86,7 @@ def test_withheld_things_are_never_offered():
                     env.step(("play", 31 if ("play", 31) in env.legal_actions() else next(a[1] for a in env.legal_actions() if a[0] == "play")))
                     continue
                 full, left = ([a for a in choices(o, env, g, PENDING) if a] for g in (Stock(5), Stock(5, ",".join(keys))))
-                bad = [a for a in full if A.called(a, o) in ban]
+                bad = [a for a in full if called(a, o) in ban]
                 assert [a for a in full if a not in bad] == left or full == bad == left
                 seen, other = seen + len(bad), other + len(left)
                 act = rng.choice(left or [None])  # 要选目标的牌还没挑目标，走不了，随便走一步

@@ -25,18 +25,18 @@ import torch
 from torch import nn
 from torch.utils._pytree import tree_map
 
-from . import confirm_curve, confirm_plans
+from .studies import confirm_curve, confirm_plans
 from .ante_two import DATA, snapshot
 from .average import blend
-from .confirm import interval
-from .confirm_full import cleared
+from .studies.confirm import interval
+from .studies.confirm_full import cleared
 from .crew import Crew, drive
 from .encoding import NUMS
-from .journey import ANTES
+from .studies.journey import ANTES
 from .models import PlayNet, revive
 from .plans import NAMES
 from .replay import goods, network, store
-from .report import table
+from .text import table
 from .shopnet import ANTE_COLS, ShopNet
 from .splits import DEV_PILOT
 from .tarot import decide

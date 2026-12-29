@@ -94,7 +94,7 @@ DIRECT = {"c_justice": "m_glass", "c_chariot": "m_steel", "c_trance": "Blue"}
 
 def trace(job):
     """重放一局：每个 Boss 得分最高的一手，和到那时为止等级、强化牌的来源。
-    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的是哪种牌型、升了几级, 到这时一共挣过多少钱, 最多的一种花色占牌组几成, 打完时还剩几次弃牌)]。"""
+    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的是哪种牌型、升了几级, 到这时一共挣过多少钱, 最多的一种花色占牌组几成, 打完时还剩几次弃牌, 别的牌型升的级来源 × 6)]。"""
     game, root, log, *how = job  # how：开局状态和目标分倍数，测试时用
     env, rows, origin, opened = Env(int(root), *how), [], {}, False  # origin：槽位里的星球牌是谁给的；opened：正在拆的天体包是不是买的
     grown = {h: np.zeros(len(LEVEL_FROM)) for h in HANDS}
@@ -132,7 +132,7 @@ def trace(job):
                     boss = o["blinds"][2]
                     parts, low, high = shares(k, level, scoring, held if boss != "bl_hook" else [], boss)
                     deck = [c for zone in ("hand", "unseen", "discard") for c in o[zone] if c]
-                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), main, grown[main].sum(), earned, max(Counter(c[0] for c in deck if c[2] != "m_stone").values(), default=0) / len(deck), o["discards_left"]))
+                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), main, grown[main].sum(), earned, max(Counter(c[0] for c in deck if c[2] != "m_stone").values(), default=0) / len(deck), o["discards_left"], *(sum(grown.values()) - grown[main])))
                 best = None
             elif e[0] == "consumable_created":
                 key = e[1] if isinstance(e[1], str) else e[1][0]
@@ -164,7 +164,7 @@ def trace(job):
 
 
 COLS = ("game", "ante", "boss", "won", "target", "total", "score", "kind", "level", *(f"x{i}" for i in range(len(FACTORS))), "low", "high", *(f"l{i}" for i in range(len(LEVEL_FROM))),
-        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare")  # fmt: skip
+        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare", *(f"o{i}" for i in range(len(LEVEL_FROM))))  # fmt: skip
 
 
 def score(name, workers=12):
@@ -293,7 +293,7 @@ def factors(name, ante=8, won=True):
     kinds = Counter(z["kind"][on].tolist())
     return {
         "n": int(on.sum()), "low": middle("low"), "high": middle("high"), "times": dict(zip(FACTORS, times)), "all": sum(times), "level": mean(["level"])[0], "from": dict(zip(LEVEL_FROM, mean(f"l{i}" for i in range(len(LEVEL_FROM))))),
-        "cards": {m: (mean([f"n_{m}"])[0], dict(zip(CARD_FROM, mean(f"{m}{i}" for i in range(len(CARD_FROM)))))) for m in MADE}, "size": mean(["size"])[0], "kinds": {k: v / on.sum() for k, v in kinds.most_common()},
+        "cards": {m: (mean([f"n_{m}"])[0], dict(zip(CARD_FROM, mean(f"{m}{i}" for i in range(len(CARD_FROM)))))) for m in MADE}, "others": dict(zip(LEVEL_FROM, mean(f"o{i}" for i in range(len(LEVEL_FROM))))), "size": mean(["size"])[0], "kinds": {k: v / on.sum() for k, v in kinds.most_common()},
     }  # fmt: skip
 
 
@@ -393,7 +393,7 @@ def tell(name):
     for ante, won in ((8, True), (8, False), (5, True), (5, False), (2, True)):
         if x := factors(name, ante, won):
             out += [f"第 {ante} 底注的 Boss，{'过了' if won else '没过'}的 {x['n']:,} 场：裸牌 {x['low']:,.0f} 分 → {x['high']:,.0f} 分，翻 {x['all']:.2f} 番；等级 {x['level']:.1f}，牌组 {x['size']:.1f} 张",
-                    "  " + "，".join(f"{k} {v:.2f} 番（{v / x['all']:.0%}）" for k, v in x["times"].items()), "  等级来自：" + "，".join(f"{k} {v:.1f}" for k, v in x["from"].items()),
+                    "  " + "，".join(f"{k} {v:.2f} 番（{v / x['all']:.0%}）" for k, v in x["times"].items()), "  等级来自：" + "，".join(f"{k} {v:.1f}" for k, v in x["from"].items()) + f"；另外 {sum(x['others'].values()):.1f} 级升在别的牌型上：" + "，".join(f"{k} {v:.1f}" for k, v in x["others"].items()),
                     *(f"  {dict(m_glass='玻璃牌', m_steel='钢铁牌', Blue='蓝封')[m]} {n:.1f} 张，来自：" + "，".join(f"{k} {v:.2f}" for k, v in by.items()) for m, (n, by) in x["cards"].items())]  # fmt: skip
     for k, some in doors(name).items():
         out.append(f"第 8 底注 Boss，按{k}分：" + "，".join(f"{zh} {p:.0%} ±{100 * e:.0f}（{n:,} 局）" for zh, n, (p, e) in some))

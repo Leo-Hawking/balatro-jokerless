@@ -5,6 +5,7 @@
 
 from .. import rounds
 from ..studies import attribution as got
+from ..studies import habits
 from ..studies.study import boss_name
 from . import reports
 from .charts import bars, columns, dots, figure, fold, legend, page, stack, table
@@ -43,6 +44,7 @@ def hand_part():
 <li><b>钢铁牌占 {x['times']['钢铁牌'] / x['all']:.0%}。</b>每张留在手里乘 1.5，但没过的那些局里它一样多，不是输赢的分界。</li>
 </ul>
 {figure("主力牌型的等级是从哪来的", "同样这几堆局，升的级数各来自哪里。", stack(source, pieces(LEVEL_COLOR), "主力牌型的等级从哪几处升上来", left=150, top=most, fmt=lambda v: f"{v:.1f}", total=lambda v: f"{v:.1f} 级"), table(["Boss", *LEVEL_COLOR], [[zh, *(f"{v:.2f}" for v in r)] for zh, r, _ in source]), legend([(n, c) for n, c in LEVEL_COLOR.items()]))}
+<p>除了主力牌型，别的牌型也升了 {sum(x['others'].values()):.0f} 级，占全部的 {sum(x['others'].values()) / (sum(x['others'].values()) + sum(x['from'].values())):.0%}，用不上。其中 {x['others']['天体包']:.1f} 级来自天体包：包里没有主力的星球牌，只好拿一张别的。</p>
 <p>过关的牌组平均 {x['size']:.0f} 张，几种关键牌的来源（平均每局做过几张，玻璃会碎，所以加起来比剩下的多）：</p>
 <ul>{made}</ul>
 """
@@ -106,7 +108,7 @@ def without_part():
     if not rows:
         return '<h2 id="without">拿走一样，通关率掉多少</h2><p>（还在跑）</p>'
     base = (rounds.stage(NOW)[: got.GAMES] == 24).mean()
-    low = min(100 * -1 * 0 + r[2][0] - r[2][1] for r in rows)
+    low = min(a[0] - a[1] for _, _, a, _ in rows)
     ticks = [*range(int(low // 5) * 5, 6, 5)]
     marks = [(k, [(a[0], "--s1" if a[0] + a[1] < 0 else "--s0", False)], (a[0] - a[1], a[0] + a[1], "--s1" if a[0] + a[1] < 0 else "--s0"), [(f"{p:.1%}", "通关"), (say(a), "个百分点"), (say(b, 2), "个底注")]) for k, p, a, b in rows]
     return f"""
@@ -152,8 +154,45 @@ def SWAP_SAYS(x):
     return ""
 
 
+ROUNDS = {  # 考试的名目 → (图里叫什么, 怎么来的)
+    "mean0": ("这次开练之前", "上一份报告里的那个，三次训练取平均"),
+    "r1-same": ("甲：照旧练", "从它接着练，什么都不改。三次训练取平均"),
+    "r1-new": ("乙：加三样示范", "多教三样：先腾槽再过关，拆包时用手里的牌，最后一家店接着买。三次训练取平均"),
+    "r1-all": ("甲乙六份一起平均", "上面六次训练取平均"),
+}
+HABITS = {  # 统计里的名目 → 表里怎么说
+    "槽不够时先腾槽": "蓝封比空槽多，过关前先用掉一张塔罗牌", "槽不够时没腾": "同样的局面，没有先用", "星球白丢": "蓝封给的星球放不下，丢了几张",
+    "拆包时用手里的牌": "拆包时用掉手里的牌", "包里有死神、手里有正义或战车": "包里有死神，手里有正义或战车", "其中先贴": "　其中先贴再抄", "最后一家店剩几元": "最后一家店，离店时剩几元", "最后一家店卖几张": "最后一家店里卖掉几张",
+}  # fmt: skip
+
+
+def train_part():
+    """这一轮练得怎么样：每个版本考同样的 8,192 个开局。"""
+    names = [k for k in ROUNDS if rounds.path(k).exists()]
+    if len(names) < 2:
+        return '<h2 id="train">接着又练了几轮</h2><p>（还在跑）</p>'
+    ends = {k: rounds.stage(k) for k in names}
+    base, wide = ends["mean0"] == 24, lambda x: 196 * (x.mean() * (1 - x.mean()) / len(x)) ** 0.5
+    gain = {k: (rounds.versus(e == 24, base), rounds.versus(e // 3, ends["mean0"] // 3, 1)) for k, e in ends.items() if k != "mean0"}
+    marks = [(ROUNDS[k][0], [(v[0], "--s1" if v[0] - v[1] > 0 else "--s0", False)], (v[0] - v[1], v[0] + v[1], "--s1" if v[0] - v[1] > 0 else "--s0"), [(f"{(ends[k] == 24).mean():.1%}", "通关"), (say(v), "个百分点"), (say(far, 2), "个底注")]) for k, (v, far) in gain.items()]
+    low, high = min(0, *(m[2][0] for m in marks)), max(m[2][1] for m in marks)
+    ticks = [*range(int(low // 1), int(-(-high // 1)) + 1)]
+    counts = habits.tell(names)
+    rows = [[HABITS[k], f"{m:.2f}", *(f"{x:.2f}（{say(d, 2)}）" for x, d in rest)] for k, m, rest in counts if k in HABITS]
+    return f"""
+<h2 id="train">接着又练了几轮</h2>
+{TRAIN_SAYS(ends, gain, counts)}
+{figure("比开练之前多通关几个百分点", f"每个版本考同样的 {len(base):,} 个开局。开练之前通关 {pct(base.mean(), 1)} ±{wide(base):.1f}。横线是 95% 误差，灰的是误差里含零。", dots(marks, ticks[0], ticks[-1], ticks, lambda v: minus(f"{v:+d}") if v else "0", "每个版本比开练之前多通关几个百分点", left=250, step=36, mark=(0, "开练之前")), table(["版本", "怎么来的", "通关", "多通关，百分点", "多过几个底注"], [[ROUNDS[k][0], ROUNDS[k][1], pct((e == 24).mean(), 1), *((say(gain[k][0]), say(gain[k][1], 2)) if k in gain else ("", ""))] for k, e in ends.items()], True))}
+{fold("教的几样学会了没有：一局平均几次", table(["", *(ROUNDS[k][0] for k in names)], rows, True))}
+"""
+
+
+def TRAIN_SAYS(ends, gain, counts):
+    return ""
+
+
 def body():
-    return hand_part() + door_part() + miss_part() + without_part() + climb_part() + swap_part()
+    return train_part() + hand_part() + door_part() + miss_part() + without_part() + climb_part() + swap_part()
 
 
 def main():

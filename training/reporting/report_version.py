@@ -38,16 +38,26 @@ def look_part():
     best = sorted(share, key=lambda k: -share[k][0])
     final = rounds.stage(NOW, rounds.path(NOW, True).exists()) == 24
     return f"""
-<p><b>第一版通关 {pct(final.mean(), 1)}</b>（{len(final):,} 个没用过的开局，误差 ±{wide(final):.1f}）。你问：胜率提到现在，贡献最大的逻辑是什么。这要看怎么问，三种问法答案不一样。</p>
+<p><b>第一版通关 {pct(final.mean(), 1)}</b>（{len(final):,} 个没用过的开局，误差 ±{wide(final):.1f}）。你问：胜率提到现在，贡献最大的逻辑是什么。</p>
+<p><b>现在的打法是一条链：</b>隐者和利息挣钱，花在刷新货架和开包上；星球牌把一种牌型（{x["kinds"]["Straight"]:.0%} 是顺子）升到 {x["level"]:.0f} 级；最后一手再靠玻璃牌、钢铁牌翻上去。哪一环贡献最大，要看怎么问，三种问法答案不一样：</p>
 <ul>
 <li><b>现在靠什么赢：主力牌型的等级。</b>打过第 8 底注 Boss 的那一手，得分的 {x['times']['牌型等级'] / x['all']:.0%} 来自等级，{x['times']['玻璃牌'] / x['all']:.0%} 来自玻璃牌，{x['times']['钢铁牌'] / x['all']:.0%} 来自钢铁牌。{go("hand")}</li>
 <li><b>一路上靠什么涨：玻璃牌和钢铁牌。</b>升级，第一个完整打八个底注的版本就会了，那时只通关 {pct(wins[1], 1)}。从那时到现在，Boss 过关率多出来的部分，{part(share[best[0]][0])} 来自玻璃牌和钢铁牌，{part(share['手牌、出牌、弃牌更多'][0])} 来自加手牌、出牌、弃牌的优惠券，{part(share[got.BETTER][0])} 是同样的牌打得更好，等级只占 {part(share['等级'][0])}。{go("lift")}</li>
 {f"<li><b>拿走哪样最伤：</b>{WITHOUT_SHORT(gone)}{go('without')}</li>" if gone else ""}
-<li><b>训练上最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个、再接着练，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
+</ul>
+<p>训练是怎么练上来的，还剩哪里：</p>
+<ul>
+<li><b>最管用的两招：</b>放开更多能做的事、开头先示范给它看，{pct(wins[1], 1)} → {pct(wins[3], 1)}；把几次训练合成一个、再接着练，{pct(wins[4], 1)} → {pct(wins[7], 1)}。{go("climb")}</li>
 {TRAIN_SHORT()}
 <li><b>还输在哪：</b>第 3 底注以后没过的 Boss 战，{lost['all'][1]:.0%} 是整场都没凑出主力牌型。凑出来的过 {lost['met'][0]:.0%}，没凑出的只过 {lost['met'][1]:.0%}。{go("miss")}</li>
+{EARLY_SHORT()}
 </ul>
 """
+
+
+def EARLY_SHORT():
+    some, _ = got.early(NOW)
+    return f"<li><b>最早的分水岭是钱：</b>打过第 2 底注时最穷的五分之一，后来通关 {pct(some[0][4])}，最富的五分之一 {pct(some[-1][4])}。{go('early')}</li>" if some else ""
 
 
 def hand_part():
@@ -246,7 +256,7 @@ def EARLY_SAYS():
     told = "，".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift)
     end = "所以钱本身就值这么多，不全是开局顺。" if gift and all(a[0] > a[1] for _, _, a, _ in gift) else "差别不大，所以钱多主要是开局顺的结果，不是原因。"
     return f"""
-<h3>前两个底注攒下多少钱，后来差很多</h3>
+<h3 id="early">前两个底注攒下多少钱，后来差很多</h3>
 {figure("打过第 2 底注时手里的钱，和后来的通关率", f"过了第 2 底注的 {sum(r[0] for r in some):,} 局，按那时手里的钱从少到多平分成五堆。", chart, table(["手里的钱", "几局", "主力几级", "这时用过隐者的", "后来过第 5 底注", "通关"], [[f"平均 {c:.0f} 元", f"{n:,}", f"{up:.1f}", pct(h), pct(p), pct(w)] for n, c, up, p, w, h in some]))}
 <ul>
 <li><b>最穷的一堆通关 {pct(poor[4])}，最富的 {pct(rich[4])}。</b>不是因为钱多的等级也高：主力同样是 {v} 级，钱多的一半有 {pct(same[v][2])} 过第 5 底注，钱少的一半只有 {pct(same[v][1])}。</li>

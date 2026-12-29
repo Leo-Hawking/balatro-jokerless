@@ -79,6 +79,7 @@ python -m training.rounds tell mean0 r9                       # compare with ver
 | `training/reporting/` | Builds the HTML reports from saved results; the list is in [reports.py](../training/reporting/reports.py) |
 | `tests/training/` | Tests. They run without a GPU, about 20 minutes one file after another |
 | `data/training/` | Not committed: runs, exams, saved games. Reports are in `data/training/reports/`, starting with `00-目录.html` |
+| `training-plan/` | Not committed: the first design notes. A few comments cite them by number, for example `training-plan 04b` |
 
 <!--model-->
 

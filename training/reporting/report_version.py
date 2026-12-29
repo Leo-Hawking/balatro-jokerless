@@ -378,10 +378,11 @@ def FRESH():
     base, new = ends["mean0"], ends[NOW]
     (win, off), used = rounds.versus(new == 24, base == 24), (rounds.stage(NOW) == 24).mean()
     vote = ends.get(f"{NOW}-vote")
+    plus = rounds.versus(vote == 24, new == 24) if vote is not None else None
     rows = [[zh, pct((ends[k] == 24).mean(), 1), f"{(ends[k] // 3).mean():.2f}", *((say(rounds.versus(ends[k] == 24, base == 24)), say(rounds.versus(ends[k] // 3, base // 3, 1), 2)) if k != "mean0" else ("", ""))] for k, zh in names]
     return f"""
 <h3>换没用过的开局，再考一次</h3>
-<p>乙是从几个版本里挑出来的，挑中的成绩容易偏高。所以换 {len(new):,} 个从没用过的开局再考一次，以这次为准：通关 {pct((new == 24).mean(), 1)}，比开练之前多 {more((win, off))} 个百分点，{"误差不含零，涨是真的" if win > off else "误差含零，还不能说涨了"}。挑的时候量到的是 {pct(used, 1)}。{f"乙的三次训练不取平均、留着三个网络投票，通关 {pct((vote == 24).mean(), 1)}，比取平均多 {say(rounds.versus(vote == 24, new == 24))} 个百分点，每一步要多算两遍。" if vote is not None else ""}</p>
+<p>乙是从几个版本里挑出来的，挑中的成绩容易偏高。所以换 {len(new):,} 个从没用过的开局再考一次，以这次为准：通关 {pct((new == 24).mean(), 1)}，比开练之前多 {more((win, off))} 个百分点，{"误差不含零，涨是真的" if win > off else "误差含零，还不能说涨了"}。挑的时候量到的是 {pct(used, 1)}。{f"乙的三次训练不取平均、留着三个网络投票，通关 {pct((vote == 24).mean(), 1)}，比取平均多 {more(plus)} 个百分点{'，看不出差别' if abs(plus[0]) < plus[1] else ''}；每一步还要多算两遍，所以第一版用取平均的那一个。" if vote is not None else ""}</p>
 {table(["版本", "通关", "平均过几个底注", "比开练之前多通关，百分点", "多过几个底注"], rows)}
 """
 

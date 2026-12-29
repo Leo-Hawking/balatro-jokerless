@@ -4,7 +4,7 @@ How the Jokerless player is built, trained and measured, and where everything is
 
 ## Result of version 1
 
-Version 1 beats all 8 Antes in **28.5%** of games (95% error ±1.0), measured once on 8,192 openings nothing had used before. The network it was trained on from won 26.6% of the same openings, 1.9 ±1.2 points less.
+Version 1 beats all 8 Antes in **28.5%** of games (95% error ±1.0), measured once on 8,192 openings nothing had used before. The network it was trained on from won 26.6% of the same openings, 1.9 ±1.2 points less. Letting its three trainings vote instead of averaging them gives 29.1%, no clear difference (+0.5 ±1.2) for three times the computation.
 
 How it got there:
 

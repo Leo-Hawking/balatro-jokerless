@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import rounds
 from ..studies import attribution as got
-from ..studies import habits
+from ..studies import habits, odds
 from ..studies.study import boss_name
 from . import reports
 from .charts import bars, columns, dots, figure, fold, legend, page, stack, table
@@ -44,7 +44,7 @@ def hand_part():
 <ul>
 <li><b>等级占 {x['times']['牌型等级'] / x['all']:.0%}。</b>升一级同时加筹码和倍率，两样相乘，所以分大约按等级的平方涨。它在每个底注都占七成以上。</li>
 <li><b>玻璃牌占 {x['times']['玻璃牌'] / x['all']:.0%}，到后期才起作用。</b>打出一张就翻一番；第 2 底注只占 {some[0][1]['times']['玻璃牌'] / some[0][1]['all']:.0%}。</li>
-<li><b>钢铁牌占 {x['times']['钢铁牌'] / x['all']:.0%}。</b>每张留在手里乘 1.5，但没过的那些局里它一样多，不是输赢的分界。</li>
+<li><b>钢铁牌占 {x['times']['钢铁牌'] / x['all']:.0%}。</b>每张留在手里乘 1.5。</li>
 </ul>
 {figure("主力牌型的等级是从哪来的", "同样这几堆局，升的级数各来自哪里。", stack(source, pieces(LEVEL_COLOR), "主力牌型的等级从哪几处升上来", left=150, top=most, fmt=lambda v: f"{v:.1f}", total=lambda v: f"{v:.1f} 级"), table(["Boss", *LEVEL_COLOR], [[zh, *(f"{v:.2f}" for v in r)] for zh, r, _ in source]), legend([(n, c) for n, c in LEVEL_COLOR.items()]))}
 <p>除了主力牌型，别的牌型也升了 {sum(x['others'].values()):.0f} 级，占全部的 {sum(x['others'].values()) / (sum(x['others'].values()) + sum(x['from'].values())):.0%}，用不上。其中 {x['others']['天体包']:.1f} 级来自天体包：包里没有主力的星球牌，只好拿一张别的。</p>
@@ -53,13 +53,40 @@ def hand_part():
 """
 
 
+def lift_part():
+    """一路上过关率涨的部分来自哪里。"""
+    rows = got.lifted(NOW)
+    if not rows:
+        return ""
+    (_, _, share, passed), steps = rows[0], rows[1:]
+    old, new = (got.homes(f, 5) for f in ("ladder-1", NOW))
+    first, last = (got.homes(f, 8) for f in ("ladder-1", NOW))
+    wins = [x[2] for x in got.climbed(NOW)]
+    level = got.alike(NOW)
+    order = sorted(share, key=lambda k: -share[k][0])
+    chart = bars([(k, share[k][0], "--s1", [(f"{share[k][0]:.0%} ±{100 * share[k][1]:.0f}", "占涨幅")]) for k in order], 0.5, lambda v: f"{v:.0%}", "过关率涨的部分来自哪里", left=210, tick=(0, 0.1, 0.2, 0.3, 0.4))
+    heads = ["", f"整条路：{pct(wins[1], 1)} → {pct(wins[-1], 1)}", f"送牌组、示范、开包：{pct(wins[1], 1)} → {pct(wins[2], 1)}", f"优惠券、跳过盲注：{pct(wins[2], 1)} → {pct(wins[3], 1)}", f"几次训练合起来：{pct(wins[4], 1)} → {pct(wins[-1], 1)}"]
+    data = [[k, *(minus(f"{x[2][k][0]:.0%} ±{100 * x[2][k][1]:.0f}") for x in rows)] for k in order]
+    return f"""
+<h2 id="lift">从 {pct(wins[1], 1)} 到 {pct(wins[-1], 1)}，涨的是什么</h2>
+<p>第一个完整打八个底注的版本，在同样这批开局上只通关 {pct(wins[1], 1)}。从那时到现在，第 8 底注的 Boss 过关率从 {passed[-1][0]:.0%} 涨到 {passed[-1][1]:.0%}，第 5 底注从 {passed[2][0]:.0%} 涨到 {passed[2][1]:.0%}。我把各阶段的 Boss 战放在一起，算出每样家底对过关有多大用处，再看每样多了多少。</p>
+{figure("Boss 过关率涨的部分，各来自哪里", "第 3 到第 8 底注平均。每一列、每一根条都是占几成，加起来是十成。", chart, table(heads, data))}
+<ul>
+<li><b>玻璃牌和钢铁牌占 {share['玻璃牌、钢铁牌'][0]:.0%}，最多。</b>走到第 5 底注的 Boss 面前，玻璃牌从 {old['n_m_glass']:.1f} 张到 {new['n_m_glass']:.1f} 张，钢铁牌从 {old['n_m_steel']:.1f} 张到 {new['n_m_steel']:.1f} 张。几乎都是一步涨上来的：开局送改过的牌组、示范死神抄牌、开放标准包和幻灵包。</li>
+<li><b>优惠券占 {share['手牌、出牌、弃牌更多'][0]:.0%}。</b>走到第 8 底注时，手牌上限平均 {last['room']:.1f} 张，出牌 {last['tries']:.1f} 次，弃牌 {last['tosses']:.1f} 次；没有优惠券的时候固定是 {first['room']:.0f}、{first['tries']:.0f}、{first['tosses']:.0f}。</li>
+<li><b>家底一样、打得更好，占 {share[got.BETTER][0]:.0%}。</b>主要来自把几次训练合起来：投票教给一个网络、接着练、取平均。</li>
+<li><b>等级只占 {share['等级'][0]:.0%}。</b>得分的大头是它（见下一节），但第一个完整的版本就会升级了：第 5 底注 {old['most']:.1f} 级，现在 {new['most']:.1f} 级。等级一样时也更能过关：同样 18 到 21 级，第 8 底注的 Boss 以前过 {level[0][2]:.0%}，现在过 {level[-1][2]:.0%}。</li>
+</ul>
+"""
+
+
 def door_part():
     """赢的和输的差在哪。"""
-    piles, apart = got.doors(NOW), got.gaps(NOW)
+    piles, apart, more = got.doors(NOW), got.gaps(NOW), got.one_more(NOW)
     rows, data = [], []
-    for (what, some), color in zip(piles.items(), ("--s1", "--s2", "--s3")):
+    for (what, some), color in zip([*piles.items()][:2], ("--s1", "--s2")):
         for zh, n, (p, e) in some:
-            name = f"{dict(zip(piles, ('等级', '玻璃牌', '钢铁牌')))[what]}：{zh}"
+            name = f"{dict(zip(piles, ('等级', '玻璃牌')))[what]}：{zh}"
             rows.append((name, [(100 * p, color, False)], (100 * (p - e), 100 * min(p + e, 1), color), [(f"{p:.0%} ±{100 * e:.0f}", "过了"), (f"{n:,}", "局")]))
             data.append([name, f"{n:,}", f"{p:.0%} ±{100 * e:.0f}"])
     ends = apart[-1]
@@ -67,15 +94,20 @@ def door_part():
     table_rows = [[f"第 {a} 底注", f"{w:,}", f"{l:,}", f"{x:.1f}", f"{y:.1f}", f"{sum(d.values()):.1f}", f"{d['牌型等级']:.1f}", f"{d['玻璃牌']:.1f}", f"{d['钢铁牌']:.1f}".replace("-0.0", "0.0")] for a, w, l, x, y, d in apart]
     low, high = min(part(d, "牌型等级") for *_, d in apart), max(part(d, "牌型等级") for *_, d in apart)
     first, last = piles["主力牌型的等级"][0], piles["主力牌型的等级"][-1]
-    glass = [got.factors(NOW, 8, w)["cards"]["m_glass"][0] for w in (True, False)]
+    order = sorted(more, key=lambda k: -more[k][0])
+    top = max(v + e for v, e in more.values())
+    marks = [(k, [(more[k][0], "--s1", False)], (more[k][0] - more[k][1], more[k][0] + more[k][1], "--s1"), [(say(more[k]), "个百分点")]) for k in order]
+    levels = lambda k: more[k][0] / more["升 1 级"][0]
+    passed = got.lifted(NOW)[0][3][-1][1] if got.lifted(NOW) else 0
     return f"""
 <h2 id="door">赢的和输的，差在哪</h2>
-{figure("走到第 8 底注 Boss 面前的局，过了几成", "按到这时为止的等级和牌组分堆。横线是 95% 误差。", dots(rows, 0, 100, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}%", "第八底注 Boss 的通过率，按等级、玻璃牌、钢铁牌分", left=210, step=30), table(["", "几局", "过了"], data))}
+{figure("走到第 8 底注 Boss 面前的局，过了几成", "按到这时为止的等级和牌组里的玻璃牌分堆。横线是 95% 误差。", dots(rows, 0, 100, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}%", "第八底注 Boss 的通过率，按等级、玻璃牌分", left=210, step=30), table(["", "几局", "过了"], data))}
 <ul>
 <li><b>等级是分界。</b>{first[0]}只过 {first[2][0]:.0%}，{last[0]}过 {last[2][0]:.0%}。</li>
 <li><b>从第 2 到第 8 底注都一样。</b>过了的和没过的，最高一手的差距有 {low:.0%} 到 {high:.0%} 来自等级。第 8 底注是 {ends[3]:.0f} 级对 {ends[4]:.0f} 级。</li>
-<li><b>玻璃牌越多越好，钢铁牌多少都一样。</b>第 8 底注赢的局，牌组里平均 {glass[0]:.1f} 张玻璃牌，输的 {glass[1]:.1f} 张，只差半张；可是在最高的那一手里，赢的多翻 {ends[5]['玻璃牌']:.1f} 番。</li>
 </ul>
+{figure("别的都一样，再多一样东西，第 8 底注的 Boss 多过几个百分点", f"现在平均过 {passed:.0%}。横线是 95% 误差。", dots(marks, 0, -(-top // 2) * 2, range(0, int(-(-top // 2) * 2) + 1, 2), lambda v: f"{v:.0f}", "多一样东西，第八底注 Boss 过关率多几个百分点", left=210, step=32), table(["再多一样", "过关率多几个百分点", "相当于升几级"], [[k, say(more[k]), f"{levels(k):.1f}"] for k in order]))}
+<p>手牌上限多一张，抵 {levels('手牌上限多 1 张'):.1f} 级；槽里备一张塔罗牌抵 {levels('槽里多备 1 张塔罗牌'):.1f} 级；一张玻璃牌抵 {levels('多 1 张玻璃牌'):.1f} 级；一张钢铁牌抵 {levels('多 1 张钢铁牌'):.1f} 级。这是拿它自己打的局互相比，不是换一样东西重打，所以只当线索。</p>
 {fold("每个底注的数", table(["", "过了", "没过", "过了的等级", "没过的等级", "最高一手差几番", "其中等级", "玻璃牌", "钢铁牌"], table_rows))}
 """
 
@@ -99,10 +131,24 @@ def miss_part():
 <li><b>{"、".join(boss_name(b[0]) for b in hard)}：</b>输的多半是这种，占 {min(b[3] for b in hard):.0%} 到 {max(b[3] for b in hard):.0%}。凑出来就能过 {min(b[4] for b in hard):.0%} 以上。</li>
 <li><b>{"、".join(boss_name(b[0]) for b in weak)}：</b>凑出来了也只过 {min(b[4] for b in weak):.0%} 到 {max(b[4] for b in weak):.0%}，要的是更高的分，也就是更高的等级和玻璃牌。</li>
 <li><b>同花比顺子难凑。</b>主力是同花的 {flush[0]:,} 场，{flush[1]:.0%} 没凑出来；顺子只有 {straight[1]:.0%}。凑出来以后两种差不多，过 {flush[2]:.0%} 和 {straight[2]:.0%}。同花要靠改花色：牌组里最多的一种花色不到三成时，{x['suits'][0][2]:.0%} 凑不出来，过半以后只有 {x['suits'][-1][2]:.0%}。可是走同花的局到了第 5 底注，平均还只占 {x['suit']:.0%}。</li>
-<li><b>不是舍不得弃牌。</b>没凑出又输掉的，{x['spare']:.0%} 弃牌已经用完。弃的是不是该弃的，还没有量。</li>
-<li><b>还能涨多少：</b>没凑出来的要是有一半能凑出来，按现在的通过率粗算，通关率是 {pct(x['half'][0])} → {pct(x['half'][1])}。</li>
 </ul>
+{ODDS_SAYS(x)}
 {fold("每种 Boss 的数（没过 60 场以上的）", table(["Boss", "没过几场", "一共几场", "没过的里，没凑出主力", "凑出时过了", "没凑出时过了"], rows))}
+"""
+
+
+def ODDS_SAYS(x):
+    """没凑出主力的，是手气差还是弃错了。"""
+    z = odds.told(NOW)
+    if not z:
+        return f"<p>没凑出又输掉的，{x['spare']:.0%} 弃牌已经用完，不是舍不得弃。弃的是不是该弃的，还没有量。</p>"
+    (bad, rest), (gap, _) = (z[g, "全部"] for g in odds.GROUPS), odds.overall(NOW)
+    rows = [[f"{zh}{'' if m == '全部' else '，主力' + dict(Straight='顺子', Flush='同花')[m]}", f"{v['n']:,}", *(f"{v[k][arm][0]:.0f}%" for k in ("formed", "passed") for arm in range(2)), f"{v['own'][0]:.0f}%", f"{v['best'][0]:.0f}%"] for (zh, m), v in z.items()]
+    return f"""
+<h3>没凑出来，是手气差还是弃错了牌</h3>
+<p><b>不是弃错了。</b>我从这些没凑出、又输掉的 Boss 门口重新洗牌，每场再打 {odds.REPEATS} 遍，有 {bad['passed'][0][0]:.0f}% 能过，所以一多半是手气。其余的 Boss 战这样重打，过 {rest['passed'][0][0]:.0f}%，剩下的差距来自牌组和 Boss 的限制。</p>
+<p>再把它的弃法换掉：每次算好概率，留下最容易凑成主力牌型的那几张。凑出来的多了 {gap['formed'][0]:.1f} ±{gap['formed'][1]:.1f} 个百分点，过关的却{'多' if gap['passed'][0] > 0 else '少'}了 {abs(gap['passed'][0]):.1f} ±{gap['passed'][1]:.1f} 个。所以它弃牌时考虑的不只是凑主力，而且考虑得对。要少输这一种，得让牌组更好凑、手牌和弃牌更多，不是弃得更准。</p>
+{fold("重新洗牌再打的数", table(["从门口重打的 Boss 战", "几场", "它自己弃，凑出主力", "算概率弃，凑出主力", "它自己弃，过了", "算概率弃，过了", "第一次弃牌：它那样弃，凑成的机会", "最好的弃法"], rows))}
 """
 
 
@@ -221,7 +267,7 @@ def TRAIN_SAYS(ends, gain, counts):
 
 
 def body():
-    return train_part() + hand_part() + door_part() + miss_part() + without_part() + climb_part() + swap_part()
+    return climb_part() + lift_part() + hand_part() + door_part() + miss_part() + without_part() + swap_part() + train_part()
 
 
 def main():

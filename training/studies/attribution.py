@@ -1,8 +1,9 @@
-"""第一版归因：通关率是从哪来的。都不训练，四块分开量。
+"""第一版归因：通关率是从哪来的。都不训练，五块分开量。
 
     python -m training.studies.attribution score mean0     # 从存好的牌局重放：Boss 那一手的分是哪几样乘出来的，等级、强化牌又是从哪来的。只用处理器，几秒；ladder-0 到 ladder-6 也行
     python -m training.studies.attribution without mean0   # 从策略手里一样一样拿走，同样的开局再打一遍，通关率各掉多少
     python -m training.studies.attribution ladder          # 每个阶段练完的策略，都打同一批开局
+    python -m training.studies.attribution lifts mean0     # 一路上 Boss 过关率涨的部分，等级、强化牌、优惠券、打法各占多少。要先 score 过 ladder-1 到 ladder-6 和这个版本，约半分钟
     python -m training.studies.attribution swap mean0      # 出牌、商店各换回刚开始冲第 8 底注时的那一个
     python -m training.studies.attribution tell mean0      # 只读存好的结果，打印几张表
 
@@ -94,7 +95,7 @@ DIRECT = {"c_justice": "m_glass", "c_chariot": "m_steel", "c_trance": "Blue"}
 
 def trace(job):
     """重放一局：每个 Boss 得分最高的一手，和到那时为止等级、强化牌的来源。
-    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的是哪种牌型、升了几级, 到这时一共挣过多少钱, 最多的一种花色占牌组几成, 打完时还剩几次弃牌, 别的牌型升的级来源 × 6)]。"""
+    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的是哪种牌型、升了几级, 到这时一共挣过多少钱, 最多的一种花色占牌组几成, 打完时还剩几次弃牌, 开打时手牌上限、几次出牌、几次弃牌、槽位里几张塔罗牌, 别的牌型升的级来源 × 6)]。"""
     game, root, log, *how = job  # how：开局状态和目标分倍数，测试时用
     env, rows, origin, opened = Env(int(root), *how), [], {}, False  # origin：槽位里的星球牌是谁给的；opened：正在拆的天体包是不是买的
     grown = {h: np.zeros(len(LEVEL_FROM)) for h in HANDS}
@@ -118,7 +119,7 @@ def trace(job):
         for e in events:
             if e[0] == "blind_started":
                 best = [] if o["next_blind"] == "Boss" else None
-                total, target = 0.0, o["targets"][2]
+                total, target, start = 0.0, o["targets"][2], env.observe()
             elif e[0] == "hand_scored":
                 if best is not None:
                     total += e[4]
@@ -132,7 +133,8 @@ def trace(job):
                     boss = o["blinds"][2]
                     parts, low, high = shares(k, level, scoring, held if boss != "bl_hook" else [], boss)
                     deck = [c for zone in ("hand", "unseen", "discard") for c in o[zone] if c]
-                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), main, grown[main].sum(), earned, max(Counter(c[0] for c in deck if c[2] != "m_stone").values(), default=0) / len(deck), o["discards_left"], *(sum(grown.values()) - grown[main])))
+                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), main, grown[main].sum(), earned, max(Counter(c[0] for c in deck if c[2] != "m_stone").values(), default=0) / len(deck), o["discards_left"],
+                                 start["hand_size"], start["hands_left"], start["discards_left"], sum(c not in PLANET_HAND for c, _ in start["consumables"]), *(sum(grown.values()) - grown[main])))
                 best = None
             elif e[0] == "consumable_created":
                 key = e[1] if isinstance(e[1], str) else e[1][0]
@@ -164,7 +166,7 @@ def trace(job):
 
 
 COLS = ("game", "ante", "boss", "won", "target", "total", "score", "kind", "level", *(f"x{i}" for i in range(len(FACTORS))), "low", "high", *(f"l{i}" for i in range(len(LEVEL_FROM))),
-        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare", *(f"o{i}" for i in range(len(LEVEL_FROM))))  # fmt: skip
+        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare", "room", "tries", "tosses", "held", *(f"o{i}" for i in range(len(LEVEL_FROM))))  # fmt: skip
 
 
 def score(name, workers=12):
@@ -278,7 +280,128 @@ def swap(name, games=GAMES):
     np.savez_compressed(OUT / f"swap-{name}.npz", **out)
 
 
-# ---------------------------------------------------------------- 五、从存好的结果里算数，报告也用这几个
+# ---------------------------------------------------------------- 五、一路上过关率涨的部分来自哪里
+
+GIVEN = {  # 走到 Boss 门口时的家底分成几组，各用哪几列，见 doorway
+    "等级": ("level",), "玻璃牌、钢铁牌": ("glass", "steel"), "手牌、出牌、弃牌更多": ("room", "tries", "tosses"), "槽里备着的塔罗牌": ("held",), "花色更集中、牌更少": ("flush", "suit", "size"),
+}  # fmt: skip
+BETTER, NOW = "同样的家底，打得更好", "现在"
+STEPS = [(1, NOW), (1, 2), (2, 3), (4, NOW)]  # 从哪个阶段到哪个阶段，数字是 STAGES 里的次序
+
+
+def doorway(name, since=3):
+    """从第 since 底注起的每场 Boss，开打时的家底，都是一列数。等级换算成“主力牌型的底分比目标分高几番”，所以顺子、同花能放在一起比。"""
+    z = np.load(OUT / f"score-{name}.npz")
+    k = z["ante"] >= since
+    up, flush = z["most"][k], (z["main"][k] == "Flush") * 1.0
+    of = lambda what: np.array([_HAND[h][what] for h in z["main"][k]], float)
+    level = np.log2((of("s_chips") + of("l_chips") * up + 35) * (of("s_mult") + of("l_mult") * up)) - np.log2(z["target"][k])  # 35 是五张牌自己的筹码
+    return {"game": z["game"][k], "ante": z["ante"][k], "boss": z["boss"][k], "won": z["won"][k] * 1.0, "level": level, "glass": z["n_m_glass"][k] * 1.0, "steel": z["n_m_steel"][k] * 1.0,
+            "room": z["room"][k] - 8.0, "tries": z["tries"][k] - 4.0, "tosses": z["tosses"][k] - 3.0, "held": z["held"][k] * 1.0, "flush": flush, "suit": flush * (z["suit"][k] - 0.3), "size": (z["size"][k] - 52) / 10}  # fmt: skip
+
+
+def logistic(x, y, weight, start=None, ridge=1.0):
+    """带权重的逻辑回归，返回系数。"""
+    w = np.zeros(x.shape[1]) if start is None else start.copy()
+    for _ in range(50):
+        p = 1 / (1 + np.exp(-x @ w))
+        step = np.linalg.solve((x * (weight * p * (1 - p))[:, None]).T @ x + ridge * np.eye(len(w)), x.T @ (weight * (y - p)) - ridge * w)
+        w += step
+        if np.abs(step).max() < 1e-6:
+            break
+    return w
+
+
+def lifts(name, draws=40):
+    """把各阶段的 Boss 战放在一起，拟合“什么样的家底过得了”，每个阶段另外给一个数，表示家底一样时打得好多少。
+    两个阶段之间过关的机会（对数几率）差多少 = 各组家底的差 × 系数 + 打得更好的那一份，第 3 到第 8 底注平均。误差按局重抽 draws 次。
+    走到后面底注的都是没被淘汰的局，早的阶段淘汰得多，留下的家底偏好，所以等级这些占的比例会算少一点。"""
+    files = [*(f"ladder-{n}" for n in range(1, len(STAGES))), name]
+    some, rng, cols = [doorway(f) for f in files], np.random.default_rng(0), [c for cs in GIVEN.values() for c in cs]
+    antes, bosses = range(3, 9), sorted({b for z in some for b in np.unique(z["boss"])})
+    x = np.concatenate([np.stack([*(z[c] for c in cols), z["level"] ** 2 / 10, z["level"] * (z["ante"] - 5.5), z["glass"] * (z["ante"] - 5.5), *((z["ante"] == a) * 1.0 for a in antes), *((z["boss"] == b) * 1.0 for b in bosses[1:]), *(np.full(len(z["ante"]), float(s == t)) for t in range(1, len(some)))], 1) for s, z in enumerate(some)])
+    group = [*(g for g, cs in GIVEN.items() for _ in cs), "等级", "等级", "玻璃牌、钢铁牌"]
+    stage, ante, won = np.concatenate([np.full(len(z["ante"]), s) for s, z in enumerate(some)]), np.concatenate([z["ante"] for z in some]), np.concatenate([z["won"] for z in some])
+    game, n = np.concatenate([z["game"] for z in some]), max(int(z["game"].max()) for z in some) + 1
+    at = [(a - 1, len(some) - 1 if b == NOW else b - 1) for a, b in STEPS]
+    names, first, out = [*GIVEN, BETTER], None, []
+    for draw in range(draws + 1):
+        weight = np.ones(len(won)) if not draw else np.concatenate([np.bincount(rng.integers(n, size=n), minlength=n)[z["game"]] for z in some]).astype(float)
+        w = logistic(x, won, weight, first)
+        first = w if first is None else first
+        middle = {(s, a): (x[k, : len(group)] * weight[k, None]).sum(0) / weight[k].sum() for s in range(len(some)) for a in antes if weight[k := (stage == s) & (ante == a)].sum() > 0}
+        rows = []
+        for a, b in at:
+            both = [t for t in antes if (a, t) in middle and (b, t) in middle]
+            each = sum((middle[b, t] - middle[a, t]) * w[: len(group)] for t in both) / len(both)
+            skill = lambda s: w[x.shape[1] - len(some) + s] if s else 0.0
+            rows.append([*(sum(v for g, v in zip(group, each) if g == k) for k in GIVEN), skill(b) - skill(a)])
+        out.append(rows)
+    out, passed = np.array(out), np.array([[won[(stage == s) & (ante == a)].mean() for a in antes] for s in range(len(some))])
+    share = out / out.sum(2, keepdims=True)
+    np.savez_compressed(OUT / f"lifts-{name}.npz", steps=np.array(at), names=np.array(names), share=share[0], error=1.96 * share[1:].std(0, ddof=1), total=out[0].sum(1), passed=passed, games=n)
+    print("\n".join(told_lifts(name)), flush=True)
+
+
+ONE = {"升 1 级": "level", "多 1 张玻璃牌": "glass", "多 1 张钢铁牌": "steel", "手牌上限多 1 张": "room", "多 1 次出牌": "tries", "多 1 次弃牌": "tosses", "槽里多备 1 张塔罗牌": "held"}
+
+
+def one_more(name, ante=8):
+    """别的都一样，开打时再多一样东西，这个底注的 Boss 过关率平均涨多少：{名目: (几个百分点, 误差)}。只比了同一个版本自己的局，是相关，不是硬换出来的。"""
+    z = {k: v for k, v in doorway(name, ante).items()}
+    on = z["ante"] == ante
+    z = {k: v[on] for k, v in z.items()}
+    cols, bosses = [c for cs in GIVEN.values() for c in cs], np.unique(z["boss"])
+    x = np.stack([*(z[c] for c in cols), np.ones(on.sum()), *((z["boss"] == b) * 1.0 for b in bosses[1:])], 1)
+    one, w = np.ones(len(x)), logistic(x, z["won"], np.ones(len(x)))
+    chance = lambda v, w: 1 / (1 + np.exp(-v @ w))
+    p = chance(x, w)
+    spread = np.linalg.inv((x * (p * (1 - p))[:, None]).T @ x + np.eye(len(w)))
+    raw = np.load(OUT / f"score-{name}.npz")
+    k = raw["ante"] == ante
+    chips, mult = (np.array([(_HAND[h][f"s_{what}"] + 35 * (what == "chips"), _HAND[h][f"l_{what}"]) for h in raw["main"][k]], float) for what in ("chips", "mult"))
+    base = lambda up: np.log2((chips[:, 0] + chips[:, 1] * up) * (mult[:, 0] + mult[:, 1] * up))
+    out = {}
+    for zh, c in ONE.items():
+        more = x.copy()
+        more[:, cols.index(c)] += base(raw["most"][k] + 1) - base(raw["most"][k]) if c == "level" else 1
+        slope = ((chance(more, w) * (1 - chance(more, w)))[:, None] * more - (p * (1 - p))[:, None] * x).mean(0)  # 对系数求导，好从系数的误差算出涨幅的误差
+        out[zh] = 100 * float((chance(more, w) - p).mean()), 196 * float(slope @ spread @ slope) ** 0.5
+    return out
+
+
+def alike(name, ante=8, low=18, high=21):
+    """主力等级同样在 low 到 high 之间的局，每个阶段在这个底注的 Boss 过几成：[(阶段, 几场, 过几成)]。"""
+    out = []
+    for what, f in [*((w, f"ladder-{n}") for n, w in enumerate(STAGES)), (NOW, name)]:
+        if (OUT / f"score-{f}.npz").exists():
+            z = np.load(OUT / f"score-{f}.npz")
+            k = (z["ante"] == ante) & (z["most"] + 1 >= low) & (z["most"] + 1 <= high)
+            if k.sum() >= 30:
+                out.append((what, int(k.sum()), float(z["won"][k].mean())))
+    return out
+
+
+def homes(name, ante):
+    """走到这个底注的 Boss 面前时，平均有些什么：主力等级、玻璃牌、钢铁牌、手牌上限、出牌和弃牌次数、槽里的塔罗牌。"""
+    z = np.load(OUT / f"score-{name}.npz")
+    k = z["ante"] == ante
+    return {c: float(z[c][k].mean()) + (c == "most") for c in ("most", "n_m_glass", "n_m_steel", "room", "tries", "tosses", "held")}
+
+
+def lifted(name):
+    """[(从哪个阶段, 到哪个阶段, {来自哪里: (占几成, 误差)}, [每个底注的 Boss 过关率从多少到多少])]。没算过就返回空的。"""
+    if not (OUT / f"lifts-{name}.npz").exists():
+        return []
+    z, stages = np.load(OUT / f"lifts-{name}.npz"), [*list(STAGES)[1:], NOW]
+    return [(stages[a], stages[b], {str(k): (float(v), float(e)) for k, v, e in zip(z["names"], z["share"][i], z["error"][i])}, [*zip(z["passed"][a].tolist(), z["passed"][b].tolist())]) for i, (a, b) in enumerate(z["steps"].tolist())]
+
+
+def told_lifts(name):
+    return [f"{a} → {b}：第 3 到 8 底注的 Boss 过关率 " + "，".join(f"{x:.0%}→{y:.0%}" for x, y in passed) + "。涨的部分：" + "，".join(f"{k} {v:.0%} ±{100 * e:.0f}" for k, (v, e) in some.items()) for a, b, some, passed in lifted(name)]
+
+
+# ---------------------------------------------------------------- 六、从存好的结果里算数，报告也用这几个
 
 
 def factors(name, ante=8, won=True):
@@ -407,6 +530,8 @@ def tell(name):
     if rows := taken(name):
         out += ["", *text.table(["拿走什么", "通关", "通关变了几个百分点", "多过几个底注"], [[k, f"{p:.1%}", say(a, 1), say(b)] for k, p, a, b in rows])]
     out += ["", *text.table(["阶段", "通关", "平均过几个底注", "比上一阶段多过", "通关多几个百分点"], [[w, f"{p:.1%}", f"{m:.2f}", d and say(d) or "", q and say(q, 1) or ""] for w, _, p, m, d, q in climbed(name)])]
+    out += ["", *told_lifts(name), "第 8 底注的 Boss，别的都一样，再多一样东西，过关率多几个百分点：" + "，".join(f"{k} {v:+.1f} ±{e:.1f}" for k, (v, e) in one_more(name).items())]
+    out.append("同样 18 到 21 级，第 8 底注的 Boss 过几成：" + "，".join(f"{w} {q:.0%}（{n} 场）" for w, n, q in alike(name)))
     if x := swapped(name):
         out += ["", *text.table(["出牌、商店", "通关", "平均过几个底注"], [[f"{a}出牌，{b}商店", f"{p:.1%}", f"{m:.2f}"] for (a, b), (p, m) in x.items()])]
     return out
@@ -414,7 +539,7 @@ def tell(name):
 
 def main():
     what, names = (sys.argv[1] if len(sys.argv) > 1 else "tell"), sys.argv[2:] or ["mean0"]
-    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "swap": lambda: [swap(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
+    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
 
 
 if __name__ == "__main__":

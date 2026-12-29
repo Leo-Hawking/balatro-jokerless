@@ -76,6 +76,34 @@ def test_two_ways_of_losing(tmp_path, monkeypatch):
     assert x["half"] == (0.5, near(0.5 * 1.25 * 0.5))  # 第 3 底注多过四分之一，第 8 底注少过一半
 
 
+def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
+    """编出来的七个阶段，过关的机会按已知的式子抽：玻璃和“打得更好”各涨多少是定好的，拆出来要对得上；没变的东西占不到多少。"""
+    monkeypatch.setattr(A, "OUT", tmp_path)
+    rng, n = np.random.default_rng(0), 24_000
+    names = [*(f"ladder-{k}" for k in range(1, len(A.STAGES))), "z"]
+    for s, name in enumerate(names):
+        ante, glass, more = rng.integers(3, 9, n), rng.poisson(1.0 + 0.25 * s, n), 0.1 * s  # 每个阶段多 0.25 张玻璃；家底一样时，对数几率多 0.1
+        target = np.array([0, 0, 0, 2000, 5000, 11000, 20000, 35000, 50000])[ante]
+        most, straight = rng.integers(2, 20, n), A._HAND["Straight"]
+        base = np.log2((straight["s_chips"] + straight["l_chips"] * most + 35) * (straight["s_mult"] + straight["l_mult"] * most) / target)
+        p = 1 / (1 + np.exp(-(0.5 + base + 0.4 * glass + more)))
+        same = {k: np.full(n, v) for k, v in dict(room=8, tries=4, tosses=3, held=1, suit=0.3, size=52).items()}
+        np.savez(tmp_path / f"score-{name}.npz", game=np.arange(n), ante=ante, boss=np.array(["x", "y"])[rng.integers(2, size=n)], won=rng.random(n) < p, target=target, most=most, main=np.array(["Straight"] * n), n_m_glass=glass, n_m_steel=rng.poisson(1, n), **same)
+    A.lifts("z", draws=5)
+    (a, b, share, passed), *_ = A.lifted("z")
+    assert (a, b) == ([*A.STAGES][1], A.NOW) and len(passed) == 6 and all(y > x for x, y in passed)
+    assert sum(v for v, _ in share.values()) == pytest.approx(1)
+    assert share["玻璃牌、钢铁牌"][0] == pytest.approx(0.5, abs=0.1) and share[A.BETTER][0] == pytest.approx(0.5, abs=0.12)  # 六个阶段，玻璃 0.25 × 0.4，打法 0.1，一样多
+    assert all(abs(share[k][0]) < 0.08 for k in ("等级", "手牌、出牌、弃牌更多", "槽里备着的塔罗牌", "花色更集中、牌更少"))
+    assert all(0 <= e < 0.3 for _, e in share.values())
+    more, z = A.one_more("z", 5), np.load(tmp_path / "score-z.npz")
+    on = z["ante"] == 5
+    p = z["won"][on].mean()
+    assert set(more) == set(A.ONE) and more["多 1 张玻璃牌"][0] == pytest.approx(100 * 0.4 * p * (1 - p), abs=3)  # 过关率不高不低时，大约是系数 × p(1 − p)
+    assert more["升 1 级"][0] > 3 * more["升 1 级"][1] and abs(more["多 1 张钢铁牌"][0]) < 3  # 编的时候钢铁牌没有用
+    assert [w for w, *_ in A.alike("z", 5)] == [*[*A.STAGES][1:], A.NOW]
+
+
 def test_withheld_things_are_never_offered():
     """拿走一样东西以后，商店里、包里、选盲注时都碰不到它；别的照给。"""
     rng = random.Random(0)

@@ -345,8 +345,8 @@ def regret(name="think-regret"):
     return out
 
 
-def sifted(name="sift"):
-    """成批地试：每一类做法硬换一次，(类, 平均多多少, 误差, 几个局面, 每局碰到几次)，按把握从高到低排。"""
+def sifted(name="sift", until=8):
+    """成批地试：每一类做法硬换一次，(类, 平均多多少, 误差, 几个局面, 每局碰到几次)，按把握从高到低排。until：只看前几个底注的局面。"""
     z = load(name)
     who, tags = z["who"].astype(int), z["tags"]
     value = np.where(z["stopped"], z["chance"][:, 7], win(z["stage"]))
@@ -356,8 +356,9 @@ def sifted(name="sift"):
     more_ = (total / times) @ [-1, 1]
     out = []
     for t, k in enumerate(z["kinds"]):
-        mean, error = gap(more_[tags[:, 0] == t])
-        out.append((ast.literal_eval(str(k)), mean, error, int((tags[:, 0] == t).sum()), float(z["often"][t])))
+        on = (tags[:, 0] == t) & (tags[:, 4] <= until)
+        if on.any():
+            out.append((ast.literal_eval(str(k)), *gap(more_[on]), int(on.sum()), float(z["often"][t])))
     return sorted(out, key=lambda r: -(r[1] - r[2] / 1.96))
 
 

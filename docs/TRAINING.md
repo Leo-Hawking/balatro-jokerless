@@ -103,7 +103,7 @@ To watch it play: `python -m training.studies.watch` writes a web page with six 
 ## Known weaknesses
 
 - Half of all games end before Ante 6. Antes 3 to 5 cost 36% of the openings, Antes 6 to 8 only 20%, and the last round improved only the later ones.
-- Money after Ante 2 decides much of the rest: the poorest fifth of the games goes on to win 18%, the richest fifth 51%. Part of this is luck, since most of the gap comes from finding The Hermit early.
+- Money after Ante 2 decides much of the rest: the poorest fifth of the games goes on to win 18%, the richest fifth 51%. Part of this is luck, since most of the gap comes from finding The Hermit early. The money itself matters as well: the same openings with $10 more at the start win 48.7% instead of 28.7%. It does not overspend, though: every rule that made it save in Antes 1 and 2 lost 5 to 28 points.
 - In 4 of 10 lost Boss fights the hand type it has levelled never comes together. A Flush fails in 20% of the fights, a Straight in 6%, because the deck is not turned into one suit far enough.
 - It settles on Straights or a Flush early and rarely changes to another plan.
 - It does not reshape the deck step by step: it uses a good deck but seldom builds one.

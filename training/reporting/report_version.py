@@ -57,7 +57,10 @@ def look_part():
 
 def EARLY_SHORT():
     some, _ = got.early(NOW)
-    return f"<li><b>最早的分水岭是钱：</b>打过第 2 底注时最穷的五分之一，后来通关 {pct(some[0][4])}，最富的五分之一 {pct(some[-1][4])}。{go('early')}</li>" if some else ""
+    if not some:
+        return ""
+    gift = "".join(f"同样的开局，只多给 {d} 元，通关 {pct((got.usual(NOW)[1] == 24).mean(), 1)} → {pct(q, 1)}。" for d, q, *_ in got.gifted(NOW)[:1])
+    return f"<li><b>最早的分水岭是钱：</b>{gift}打过第 2 底注时最穷的五分之一，后来通关 {pct(some[0][4])}，最富的五分之一 {pct(some[-1][4])}。{"省着花也不行，几种省法都更差。" if got.thrifty(NOW) else ""}{go('early')}</li>"
 
 
 def hand_part():
@@ -103,7 +106,7 @@ def lift_part():
     order = sorted(share, key=lambda k: -share[k][0])
     chart = bars([(k, share[k][0], "--s1", [(f"{part(share[k][0])} ±{100 * share[k][1]:.0f}", "占涨幅")]) for k in order], 0.5, part, "过关率涨的部分来自哪里", left=210, tick=(0, 0.1, 0.2, 0.3, 0.4))
     heads = ["", f"整条路：{pct(wins[1], 1)} → {pct(wins[-1], 1)}", f"送牌组、示范、开包：{pct(wins[1], 1)} → {pct(wins[2], 1)}", f"优惠券、跳过盲注：{pct(wins[2], 1)} → {pct(wins[3], 1)}", f"几次训练合起来：{pct(wins[4], 1)} → {pct(wins[7], 1)}"]
-    data = [[k, *(minus(f"{x[2][k][0]:.0%} ±{100 * x[2][k][1]:.0f}") for x in rows)] for k in order]
+    data = [[k, *(minus(f"{part(x[2][k][0])} ±{100 * x[2][k][1]:.0f}") for x in rows)] for k in order]
     return f"""
 <h2 id="lift">从 {pct(wins[1], 1)} 到 {pct(wins[-1], 1)}，涨的是什么</h2>
 <p>第一个完整打八个底注的版本，在同样这批开局上只通关 {pct(wins[1], 1)}。从那时到现在，第 8 底注的 Boss 过关率从 {passed[-1][0]:.0%} 涨到 {passed[-1][1]:.0%}，第 5 底注从 {passed[2][0]:.0%} 涨到 {passed[2][1]:.0%}。我把各阶段的 Boss 战放在一起，算出每样家底对过关有多大用处，再看每样多了多少。</p>
@@ -253,18 +256,16 @@ def EARLY_SAYS():
     v = 3 if 3 in same else [*same][0]
     chart = bars([(f"平均 {c:.0f} 元", w, "--s1", [(f"{w:.1%}", "通关"), (f"{p:.1%}", "过第 5 底注"), (f"{up:.1f}", "级，主力牌型"), (f"{h:.0%}", "用过隐者"), (f"{n:,}", "局")]) for n, c, up, p, w, h in some], 0.6, lambda x: f"{x:.0%}", "按打过第 2 底注时手里的钱分五堆，各通关几成", left=130, tick=(0, 0.2, 0.4, 0.6))
     base = (got.usual(NOW)[1] == 24).mean()
-    told, save = "，".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift), got.thrifty(NOW)
-    end = f"所以钱本身就是原因，不只是开局顺：开局多 1 元，通关多 {gift[0][2][0] / gift[0][0]:.0f} 个百分点上下。" if gift and all(a[0] > a[1] for _, _, a, _ in gift) else "差别不大，所以钱多主要是开局顺的结果，不是原因。"
-    better, worse = [r for r in save if r[2][0] > r[2][1]], [r for r in save if r[2][0] < -r[2][1]]
-    verdict = f"{'、'.join(r[0] for r in better)}比照常好，所以现在前期花多了。" if better else "没有一种比照常好，所以它不是花多了：前期买的东西，值得上花掉的钱。" if len(worse) == len(save) else "看不出比照常好，所以谈不上花多了。"
+    told, save = "；".join(f"多给 {d} 元，通关 {pct(q, 1)}（{say(a)}）" for d, q, a, _ in gift), got.thrifty(NOW)
+    assert all(a[0] > a[1] for _, _, a, _ in gift) and all(a[0] < -a[1] for _, _, a, _ in save), "数变了，下面两条的结论要重写"
     return f"""
 <h3 id="early">前两个底注攒下多少钱，后来差很多</h3>
 {figure("打过第 2 底注时手里的钱，和后来的通关率", f"过了第 2 底注的 {sum(r[0] for r in some):,} 局，按那时手里的钱从少到多平分成五堆。", chart, table(["手里的钱", "几局", "主力几级", "这时用过隐者的", "后来过第 5 底注", "通关"], [[f"平均 {c:.0f} 元", f"{n:,}", f"{up:.1f}", pct(h), pct(p), pct(w)] for n, c, up, p, w, h in some]))}
 <ul>
 <li><b>最穷的一堆通关 {pct(poor[4])}，最富的 {pct(rich[4])}。</b>不是因为钱多的等级也高：主力同样是 {v} 级，钱多的一半有 {pct(same[v][2])} 过第 5 底注，钱少的一半只有 {pct(same[v][1])}。</li>
 <li><b>差别多半来自隐者，有不少是手气。</b>前两个底注用上过隐者的，最穷的一堆只有 {pct(poor[5])}，最富的有 {pct(rich[5])}。</li>
-{f"<li><b>开局多给几元，真的会赢得更多吗？</b>钱多也可能只是开局顺，所以拿同样的 {got.GAMES:,} 个开局，一开始多给几元，别的不变。照常打 {pct(base, 1)}；{told}。{end}</li>" if gift else ""}
-{f"<li><b>那前两个底注是不是花多了？</b>让它省着花，再打一遍：" + "；".join(f"{k}，通关 {pct(q, 1)}（{say(a)}）" for k, q, a, _ in save) + f"。“不动利息”是花完以后每个盲注的利息不能变少。{verdict}</li>" if save else ""}
+{f"<li><b>钱本身就是原因，不只是开局顺。</b>拿同样的 {got.GAMES:,} 个开局，只在一开始多给几元，别的不变。照常打 {pct(base, 1)}；{told}。开局多 1 元，通关多 {gift[0][2][0] / gift[0][0]:.0f} 个百分点上下。</li>" if gift else ""}
+{f"<li><b>前期没有花多。</b>让它省着花再打一遍，几种省法都更差：" + "；".join(f"{k}，通关 {pct(q, 1)}（{say(a)}）" for k, q, a, _ in save) + "。“不动利息”是花完以后，每个盲注的利息不能变少。前期买的东西，值得上花掉的钱。</li>" if save else ""}
 </ul>"""
 
 
@@ -465,7 +466,10 @@ def EARLY_NEXT():
     some, _ = got.early(NOW)
     if not some:
         return ""
-    return f"""<li><b>再往前追，根子多半在前两个底注的钱。</b>打过第 2 底注时最穷的五分之一，后来通关 {pct(some[0][4])}，最富的五分之一 {pct(some[-1][4])}。见不见得到隐者有手气，怎么花是它能管的：先留住利息，还是先买天体包；多开几个塔罗包找隐者，值不值；哪些标签值得跳。商店里单独换一步，上次试过 86 类，没有一类更好，所以这次要几步连着换，从头打到底。</li>"""
+    gift = "".join(f"开局多 {d} 元，通关就多 {a[0]:.0f} 个百分点，别的缺口都没有这么大。" for d, _, a, _ in got.gifted(NOW)[:1])
+    tried = {k: say((100 * m, 100 * e)) for k, m, e, *_ in nextstep.sifted(until=2)}
+    moves = "，".join(f"{zh} {tried[k]}" for k, zh in ((("open_pack", "塔罗包"), "多开一个塔罗包"), (("reroll", ""), "多刷新一次"), (("leave_shop", ""), "马上离店")))
+    return f"""<li><b>再往前追，最大的一块是前两个底注的钱，但还没找到多挣的办法。</b>{gift}可是省着花更差，见{go('early', '上面')}；单独换一步，上次都量过，{moves}，都不赚；第 1 底注见到投资标签，它已经次次都跳。剩下的办法是几步连着换、从头打到底，看有没有更好的开局打法。也可能它已经打得差不多了，差别主要是手气。</li>"""
 
 
 def next_part():
@@ -488,7 +492,9 @@ def next_part():
 def where_part():
     return f"""
 <h2 id="where">第一版在哪</h2>
+<p>都在 exp/ante-one 这个分支的工作目录里：balatro-rl-worktrees/exp-ante-one。</p>
 {table(["", "在哪", "说明"], [
+    ["练好的网络", "data/training/T8-r1-mean-new/policy_66.pt", "一个 4 MB 的文件，出牌和商店两个网络都在里面"],
     ["怎么玩、怎么练、怎么看结果", "docs/TRAINING.md", "从零看懂整个训练，附每一步的命令"],
     ["每个瓶颈怎么解决的", "docs/TRAINING_LOG.md", "一条一个瓶颈，按时间排，最后复盘看它"],
     ["程序", "training/", "最外面是训练本身，studies 是各种测量，reporting 是写报告"],

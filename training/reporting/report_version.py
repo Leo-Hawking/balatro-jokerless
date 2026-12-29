@@ -62,13 +62,14 @@ def door_part():
     table_rows = [[f"第 {a} 底注", f"{w:,}", f"{l:,}", f"{x:.1f}", f"{y:.1f}", f"{sum(d.values()):.1f}", f"{d['牌型等级']:.1f}", f"{d['玻璃牌']:.1f}", f"{d['钢铁牌']:.1f}".replace("-0.0", "0.0")] for a, w, l, x, y, d in apart]
     low, high = min(part(d, "牌型等级") for *_, d in apart), max(part(d, "牌型等级") for *_, d in apart)
     first, last = piles["主力牌型的等级"][0], piles["主力牌型的等级"][-1]
+    glass = [got.factors(NOW, 8, w)["cards"]["m_glass"][0] for w in (True, False)]
     return f"""
 <h2 id="door">赢的和输的，差在哪</h2>
 {figure("走到第 8 底注 Boss 面前的局，过了几成", "按到这时为止的等级和牌组分堆。横线是 95% 误差。", dots(rows, 0, 100, (0, 25, 50, 75, 100), lambda v: f"{v:.0f}%", "第八底注 Boss 的通过率，按等级、玻璃牌、钢铁牌分", left=210, step=30), table(["", "几局", "过了"], data))}
 <ul>
 <li><b>等级是分界。</b>{first[0]}只过 {first[2][0]:.0%}，{last[0]}过 {last[2][0]:.0%}。</li>
 <li><b>从第 2 到第 8 底注都一样。</b>过了的和没过的，最高一手的差距有 {low:.0%} 到 {high:.0%} 来自等级。第 8 底注是 {ends[3]:.0f} 级对 {ends[4]:.0f} 级。</li>
-<li><b>玻璃牌越多越好，钢铁牌多少都一样。</b>第 8 底注赢的局，玻璃牌在那一手里比输的局多翻 {ends[5]['玻璃牌']:.1f} 番，牌组里的张数却差不多，差别在有没有抽到、有没有打出来。</li>
+<li><b>玻璃牌越多越好，钢铁牌多少都一样。</b>第 8 底注赢的局，牌组里平均 {glass[0]:.1f} 张玻璃牌，输的 {glass[1]:.1f} 张，只差半张；可是在最高的那一手里，赢的多翻 {ends[5]['玻璃牌']:.1f} 番。</li>
 </ul>
 {fold("每个底注的数", table(["", "过了", "没过", "过了的等级", "没过的等级", "最高一手差几番", "其中等级", "玻璃牌", "钢铁牌"], table_rows))}
 """
@@ -78,6 +79,7 @@ def miss_part():
     """没过的 Boss 战，两种输法。"""
     x = got.misses(NOW)
     lost, share = x["all"]
+    straight, flush = x["mains"]["Straight"], x["mains"]["Flush"]
     chart = columns([f"第 {a} 底注" for a, _, _ in x["antes"]], [("没过的", [100 * l for _, l, _ in x["antes"]], "--s2"), ("过了的", [100 * w for _, _, w in x["antes"]], "--s0")], 60, (0, 20, 40, 60), lambda v: f"{v:.0f}", "没凑出主力牌型的 Boss 战占几成", unit="%", height=260)
     kinds = "，".join(f"{dict([('High Card', '高牌'), ('Pair', '对子'), ('Straight', '顺子'), ('Flush', '同花')]).get(k, k)} {v:.0%}" for k, v in x["kinds"].items())
     big = [b for b in x["bosses"] if b[1] >= 60]
@@ -91,6 +93,9 @@ def miss_part():
 <ul>
 <li><b>{"、".join(boss_name(b[0]) for b in hard)}：</b>输的多半是这种，占 {min(b[3] for b in hard):.0%} 到 {max(b[3] for b in hard):.0%}。凑出来就能过 {min(b[4] for b in hard):.0%} 以上。</li>
 <li><b>{"、".join(boss_name(b[0]) for b in weak)}：</b>凑出来了也只过 {min(b[4] for b in weak):.0%} 到 {max(b[4] for b in weak):.0%}，要的是更高的分，也就是更高的等级和玻璃牌。</li>
+<li><b>同花比顺子难凑。</b>主力是同花的 {flush[0]:,} 场，{flush[1]:.0%} 没凑出来；顺子只有 {straight[1]:.0%}。凑出来以后两种差不多，过 {flush[2]:.0%} 和 {straight[2]:.0%}。同花要靠改花色：牌组里最多的一种花色不到三成时，{x['suits'][0][2]:.0%} 凑不出来，过半以后只有 {x['suits'][-1][2]:.0%}。可是走同花的局到了第 5 底注，平均还只占 {x['suit']:.0%}。</li>
+<li><b>不是舍不得弃牌。</b>没凑出又输掉的，{x['spare']:.0%} 弃牌已经用完。弃的是不是该弃的，还没有量。</li>
+<li><b>还能涨多少：</b>没凑出来的要是有一半能凑出来，按现在的通过率粗算，通关率是 {pct(x['half'][0])} → {pct(x['half'][1])}。</li>
 </ul>
 {fold("每种 Boss 的数（没过 60 场以上的）", table(["Boss", "没过几场", "一共几场", "没过的里，没凑出主力", "凑出时过了", "没凑出时过了"], rows))}
 """

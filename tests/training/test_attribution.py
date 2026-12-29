@@ -9,13 +9,13 @@ torch = pytest.importorskip("torch")
 
 from balatro_rl import Env  # noqa: E402
 
-from training.studies import attribution as A  # noqa: E402
 from training.crew import Crew, drive  # noqa: E402
 from training.encoding import DEVICE  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.runner import Stock  # noqa: E402
 from training.shopnet import PENDING, ShopNet, called, choices  # noqa: E402
+from training.studies import attribution as A  # noqa: E402
 from training.tarot import decide  # noqa: E402
 
 RICH, EASY, ROOTS = {"dollars": 80}, 0.003, range(7_500, 7_530)
@@ -63,12 +63,17 @@ def test_two_ways_of_losing(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "OUT", tmp_path)
     ante, boss = np.array([2, 3, 3, 3, 8, 8]), np.array(["x", "x", "x", "y", "y", "y"])
     won, mine, most = np.array([0, 0, 0, 1, 1, 0], bool), np.array([0, 0, 3, 3, 2, 9]), np.array([5, 3, 3, 3, 9, 9])
-    zero = np.zeros(6)
-    np.savez(tmp_path / "score-z.npz", ante=ante, boss=boss, won=won, most=most, kind=np.array(["Pair"] * 6), l0=mine, **{f"l{i}": zero for i in range(1, len(A.LEVEL_FROM))})
+    ante, boss, won, mine, most = (np.concatenate([x, more]) for x, more in ((ante, [4, 5, 6, 7]), (boss, ["x"] * 4), (won, [True] * 4), (mine, [1] * 4), (most, [1] * 4)))  # 中间几个底注都过了、都凑出来了
+    n, zero = len(ante), np.zeros(len(ante))
+    np.savez(tmp_path / "score-z.npz", ante=ante, boss=boss, won=won, most=most, kind=np.array(["Pair"] * n), main=np.array(["Straight"] * 5 + ["Flush"] * 5), stage=np.array([24, 0]), suit=np.full(n, 0.35), spare=np.arange(n), l0=mine, **{f"l{i}": zero for i in range(1, len(A.LEVEL_FROM))})
     x = A.misses("z")
-    assert x["all"] == (3, pytest.approx(1 / 3)) and x["met"] == (pytest.approx(1 / 3), 0.5) and x["kinds"] == {"Pair": 1.0}  # 第 2 底注不算
-    assert x["antes"][0] == (3, 0.5, 0.0) and x["antes"][-1] == (8, 0.0, 1.0)
-    assert x["bosses"] == [("x", 2, 2, 0.5, 0.0, 0.0), ("y", 1, 3, 0.0, 0.5, 1.0)]
+    near = pytest.approx
+    assert x["all"] == (3, near(1 / 3)) and x["kinds"] == {"Pair": 1.0}  # 第 2 底注不算
+    assert x["antes"][0] == (3, 0.5, 0.0) and x["antes"][-1] == (8, 0.0, 1.0) and x["met"] == (near(5 / 7), 0.5)
+    assert x["bosses"] == [("x", 2, 6, 0.5, near(4 / 5), 0.0), ("y", 1, 3, 0.0, 0.5, 1.0)]
+    assert x["mains"] == {"Straight": (4, 0.5, 0.5), "Flush": (5, 0.0, near(4 / 5))}
+    assert x["suits"][1][1:] == (5, 0.0) and x["suits"][0][1] == 0 and x["suit"] == near(0.35) and x["spare"] == 0
+    assert x["half"] == (0.5, near(0.5 * 1.25 * 0.5))  # 第 3 底注多过四分之一，第 8 底注少过一半
 
 
 def test_withheld_things_are_never_offered():

@@ -94,7 +94,7 @@ DIRECT = {"c_justice": "m_glass", "c_chariot": "m_steel", "c_trance": "Blue"}
 
 def trace(job):
     """重放一局：每个 Boss 得分最高的一手，和到那时为止等级、强化牌的来源。
-    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的那种牌型升了几级, 到这时一共挣过多少钱)]。"""
+    返回 [(底注, Boss, 过没过, 目标分, 总分, 实际得分, 牌型, 等级, 翻几番 × 6, 裸牌多少分, 算出来多少分, 等级来源 × 6, 三种牌的来源 × 5 × 3, 牌组里这三种牌各几张, 牌组几张, 全部牌型一共升了几级, 升得最多的是哪种牌型、升了几级, 到这时一共挣过多少钱, 最多的一种花色占牌组几成, 打完时还剩几次弃牌)]。"""
     game, root, log, *how = job  # how：开局状态和目标分倍数，测试时用
     env, rows, origin, opened = Env(int(root), *how), [], {}, False  # origin：槽位里的星球牌是谁给的；opened：正在拆的天体包是不是买的
     grown = {h: np.zeros(len(LEVEL_FROM)) for h in HANDS}
@@ -127,11 +127,12 @@ def trace(job):
             elif e[0] in ("blind_defeated", "won", "lost"):
                 if best:
                     score, k, level, cards, picked = best
+                    main = max(HANDS, key=lambda h: grown[h].sum())
                     scoring, held = split(cards, picked, k)
                     boss = o["blinds"][2]
                     parts, low, high = shares(k, level, scoring, held if boss != "bl_hook" else [], boss)
                     deck = [c for zone in ("hand", "unseen", "discard") for c in o[zone] if c]
-                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), max(g.sum() for g in grown.values()), earned))
+                    rows.append((game, o["ante"], boss, e[0] != "lost", target, total, score, k, level, *parts, low, high, *grown[k], *np.concatenate([made[m] for m in MADE]), *(sum(m in c[2:5] for c in deck) for m in MADE), len(deck), sum(g.sum() for g in grown.values()), main, grown[main].sum(), earned, max(Counter(c[0] for c in deck if c[2] != "m_stone").values(), default=0) / len(deck), o["discards_left"]))
                 best = None
             elif e[0] == "consumable_created":
                 key = e[1] if isinstance(e[1], str) else e[1][0]
@@ -163,7 +164,7 @@ def trace(job):
 
 
 COLS = ("game", "ante", "boss", "won", "target", "total", "score", "kind", "level", *(f"x{i}" for i in range(len(FACTORS))), "low", "high", *(f"l{i}" for i in range(len(LEVEL_FROM))),
-        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "most", "earned")  # fmt: skip
+        *(f"{m}{i}" for m in MADE for i in range(len(CARD_FROM))), *(f"n_{m}" for m in MADE), "size", "ups", "main", "most", "earned", "suit", "spare")  # fmt: skip
 
 
 def score(name, workers=12):
@@ -324,17 +325,29 @@ def gaps(name):
     return out
 
 
+SUITED = (("不到 30%", 0, 0.3), ("30% 到 40%", 0.3, 0.4), ("40% 到 50%", 0.4, 0.5), ("一半以上", 0.5, 1.01))
+
+
 def misses(name, since=3):
     """Boss 战输在哪：最高一手是不是主力牌型（升得最多的那种）。从第 since 底注算起，前面升得太少，还说不上主力。
     返回 {"antes": [(底注, 没过的里没凑出主力占几成, 过了的里占几成)], "all": 没过的一共几场、没凑出的占几成, "kinds": 没凑出时打的是什么,
-    "bosses": [(Boss, 没过几场, 一共几场, 没过的里没凑出占几成, 凑出时过几成, 没凑出时过几成)]}，Boss 按没过的场数从多到少。"""
+    "bosses": [(Boss, 没过几场, 一共几场, 没过的里没凑出占几成, 凑出时过几成, 没凑出时过几成)], "mains": {主力是顺子还是同花: (几场, 没凑出占几成, 凑出时过几成)},
+    "suits": 主力是同花的局 [(最多的一种花色占牌组几成, 几场, 没凑出占几成)], "suit": 主力是同花的局在第 5 底注，最多的一种花色平均占几成,
+    "spare": 没凑出又没过的，几成打完时一次弃牌都不剩, "half": 没凑出的要是有一半能凑出来，通关率从多少变成多少}，Boss 按没过的场数从多到少。最后一项按现在凑出时的通过率粗算。"""
     z = np.load(OUT / f"score-{name}.npz")
     out = sum(z[f"l{i}"] for i in range(len(LEVEL_FROM))) < z["most"]  # 没凑出主力
     won, on = z["won"], z["ante"] >= since
     share = lambda x, k: float(x[k].mean()) if k.any() else None
     bosses = [(str(b), int((k & ~won).sum()), int(k.sum()), share(out, k & ~won), share(won, k & ~out), share(won, k & out)) for b in np.unique(z["boss"][on]) for k in [on & (z["boss"] == b)]]
-    lost = on & ~won
+    lost, more = on & ~won, 1.0
+    for a in range(since, 9):
+        k = z["ante"] == a
+        if (k & out).any() and (k & ~out).any():
+            more *= 1 + 0.5 * share(out, k) * (share(won, k & ~out) - share(won, k & out)) / share(won, k)
+    p8 = float((z["stage"] == 24).mean())
     return {
+        "spare": share(z["spare"] == 0, lost & out), "half": (p8, p8 * more), "mains": {m: (int(k.sum()), share(out, k), share(won, k & ~out)) for m in ("Straight", "Flush") for k in [on & (z["main"] == m)]},
+        "suits": [(zh, int(k.sum()), share(out, k)) for zh, a, b in SUITED for k in [on & (z["main"] == "Flush") & (z["suit"] >= a) & (z["suit"] < b)]], "suit": share(z["suit"], (z["ante"] == 5) & (z["main"] == "Flush")),
         "antes": [(a, share(out, (z["ante"] == a) & ~won), share(out, (z["ante"] == a) & won)) for a in range(since, 9)], "all": (int(lost.sum()), share(out, lost)), "met": (share(won, on & ~out), share(won, on & out)),
         "kinds": {k: v / (lost & out).sum() for k, v in Counter(z["kind"][lost & out].tolist()).most_common(4)}, "bosses": sorted(bosses, key=lambda r: -r[1]),
     }  # fmt: skip
@@ -386,7 +399,9 @@ def tell(name):
         out.append(f"第 8 底注 Boss，按{k}分：" + "，".join(f"{zh} {p:.0%} ±{100 * e:.0f}（{n:,} 局）" for zh, n, (p, e) in some))
     out += [f"第 {a} 底注，过了 {w:,}、没过 {l:,}：等级 {x:.1f} 对 {y:.1f}，最高一手差 {sum(d.values()):.2f} 番，其中 " + "，".join(f"{k} {v:+.2f}" for k, v in d.items()) for a, w, l, x, y, d in gaps(name)]
     x = misses(name)
-    out.append(f"第 3 到 8 底注没过的 {x['all'][0]:,} 场，{x['all'][1]:.0%} 没凑出主力牌型。凑出时过 {x['met'][0]:.0%}，没凑出过 {x['met'][1]:.0%}。每个底注：" + "，".join(f"{a}：{l:.0%} 对 {w:.0%}" for a, l, w in x["antes"]))
+    out.append(f"第 3 到 8 底注没过的 {x['all'][0]:,} 场，{x['all'][1]:.0%} 没凑出主力牌型。凑出时过 {x['met'][0]:.0%}，没凑出过 {x['met'][1]:.0%}；没凑出又没过的，{x['spare']:.0%} 弃牌已经用完。每个底注：" + "，".join(f"{a}：{l:.0%} 对 {w:.0%}" for a, l, w in x["antes"]))
+    out.append("主力是顺子、同花的：" + "，".join(f"{m} {n:,} 场，没凑出 {o:.0%}，凑出时过 {p:.0%}" for m, (n, o, p) in x["mains"].items()) + f"；没凑出的有一半能凑出来，通关 {x['half'][0]:.1%} → {x['half'][1]:.1%}")
+    out.append("主力是同花的，按最多的一种花色占牌组几成分：" + "，".join(f"{zh} {n:,} 场，没凑出 {o:.0%}" for zh, n, o in x["suits"]) + f"；第 5 底注平均占 {x['suit']:.0%}")
     out += text.table(["Boss", "没过几场", "一共", "没过的里没凑出", "凑出时过", "没凑出时过"], [[b, l, n, *("" if v is None else f"{v:.0%}" for v in rest)] for b, l, n, *rest in x["bosses"]])
     say = lambda v, k=2: f"{v[0]:+.{k}f} ±{v[1]:.{k}f}"
     if rows := taken(name):

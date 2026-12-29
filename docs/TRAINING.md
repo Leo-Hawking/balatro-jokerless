@@ -8,14 +8,19 @@ How the Jokerless player is built, trained and measured, and where everything is
 
 | Stage | What was new | Win rate at Ante 8 | Antes beaten per game |
 |---|---|---:|---:|
-| Ante 1, then Ante 2 | PPO for hands; the shop learned as well; Tarots | never got there | 2.33 |
-| All 8 Antes | A reward for every Ante beaten | 0.3% | 3.14 |
-| Deck building | Games that start with a gift deck, demonstrations for Blue Seals and Death, Standard and Spectral packs | 5.1% | 3.62 |
-| More actions | Vouchers, skipping blinds, selling planets | 13.0% | 4.00 |
-| Steeper rewards | Each Ante pays 1.5 times the one before | 15.2% | |
-| Three trainings averaged | One network taught by the vote of three, trained three times, parameters averaged | 27.0% | 4.64 |
+| Ante 1, then Ante 2 | PPO for hands; the shop learned as well; Tarots | 0.0% | 2.34 |
+| All 8 Antes | A reward for every Ante beaten | 0.5% | 3.20 |
+| Deck building | Games that start with a gift deck, demonstrations for Blue Seals and Death, Standard and Spectral packs | 5.4% | 3.69 |
+| More actions | Vouchers, skipping blinds, selling planets | 13.1% | 4.02 |
+| Steeper rewards | More ordinary games; each Ante pays 1.5 times the one before | 14.2% | 3.98 |
+| Three into one | One network taught by the vote of three trainings | 21.6% | 4.42 |
+| Boss practice | Trained on, with extra fights at a Boss's door | 24.9% | 4.51 |
+| Averaging | The same training three times, parameters averaged | 26.5% | 4.64 |
+<!--rounds-->
 
-The numbers come from openings no policy had been trained or tuned on. Rows from different stages used different openings.
+Every row played the same 4,096 openings, which no policy was trained on (`python -m training.studies.attribution ladder`). The error of a single win rate is about ±1.4 points.
+
+What raised the Boss pass rate between the second row and the version with averaging (`attribution lifts`): more Glass and Steel Cards 41%, vouchers for hand size, hands and discards 23%, better play with the same cards 18%, higher hand levels 8%. Levels still supply about 70% of the points in a hand; the first full-game version had already learned to raise them.
 
 ## The player
 
@@ -70,9 +75,9 @@ python -m training.rounds tell mean0 r9                       # compare with ver
 | | |
 |---|---|
 | `training/` | The player, training, averaging, exams: [encoding](../training/encoding.py) turns observations into features, [crew](../training/crew.py) plays many games at once, [joint](../training/joint.py) is the training loop, [ppo](../training/ppo.py) the update, [rounds](../training/rounds.py) one round |
-| `training/studies/` | One file per question, no training: what a card is worth, why games are lost, what wins them ([attribution](../training/studies/attribution.py)) |
+| `training/studies/` | One file per question, no training: what a card is worth, why games are lost, what wins them ([attribution](../training/studies/attribution.py)), whether it discards well ([odds](../training/studies/odds.py)) |
 | `training/reporting/` | Builds the HTML reports from saved results; the list is in [reports.py](../training/reporting/reports.py) |
-| `tests/training/` | Tests. They run without a GPU, about 15 minutes with 5 files at a time |
+| `tests/training/` | Tests. They run without a GPU, about 20 minutes one file after another |
 | `data/training/` | Not committed: runs, exams, saved games. Reports are in `data/training/reports/`, starting with `00-目录.html` |
 
 <!--model-->

@@ -215,13 +215,14 @@ def CLIMB_SAYS(rows):
 
 
 def swap_part():
-    x = got.swapped(NOW)
-    if not x:
+    both = {what: x for what in got.BEFORE if (x := got.swapped(NOW, what))}
+    if not both:
         return ""
+    show = lambda x, what: table([f"旧的是“{what}”，通关（平均过几个底注）", "旧商店", "新商店"], [[f"{a}出牌", *(f"{pct(x[a, b][0], 1)}（{x[a, b][1]:.2f}）" for b in ("旧", "新"))] for a in ("旧", "新")])
     return f"""
-<h3>出牌和商店，各占多少</h3>
-<p>{SWAP_SAYS(x)}</p>
-{table(["通关（平均过几个底注）", "旧商店", "新商店"], [[f"{a}出牌", *(f"{pct(x[a, b][0], 1)}（{x[a, b][1]:.2f}）" for b in ("旧", "新"))] for a in ("旧", "新")])}
+<h2 id="swap">出牌和商店，各占多少</h2>
+{SWAP_SAYS(both)}
+{"".join(show(x, what) for what, x in both.items())}
 """
 
 

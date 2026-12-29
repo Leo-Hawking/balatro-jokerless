@@ -104,6 +104,31 @@ def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
     assert [w for w, *_ in A.alike("z", 5)] == [*[*A.STAGES][1:], A.NOW]
 
 
+def test_withholding_resumes_where_it_stopped(tmp_path, monkeypatch):
+    """一样样拿走：打到一半断了，打完的已经存下；再跑一遍只补没打的，每种都对得上自己那一份。"""
+    np.savez(tmp_path / "exam.npz", runs=np.array(["r"]))
+    monkeypatch.setattr(A, "OUT", tmp_path)
+    monkeypatch.setattr(A, "pair", lambda run: None)
+    monkeypatch.setattr(A, "goods", lambda run: Stock(6))
+    monkeypatch.setattr(A.rounds, "path", lambda name: tmp_path / "exam.npz")
+    calls, size = [], lambda k: len(Stock(6, ",".join(A.WITHOUT[k])).ban)
+
+    def play(nets, jobs, stock):
+        calls.append(len(jobs))
+        if len(calls) == 3:
+            raise KeyboardInterrupt
+        return np.array([len(j[4].ban) for j in jobs])
+
+    monkeypatch.setattr(A, "play", play)
+    with pytest.raises(KeyboardInterrupt):
+        A.without("z", games=3)
+    assert len(np.load(tmp_path / "without-z.npz")["cases"]) == 4
+    A.without("z", games=3)
+    z, names = np.load(tmp_path / "without-z.npz"), [k for k in A.WITHOUT if k != "照常"]
+    assert z["cases"].tolist() == names and z["stage"].tolist() == [[size(k)] * 3 for k in names]
+    assert sum(calls) == 3 * (len(names) + 2)  # 只有断掉的那两种多打了一次
+
+
 def test_withheld_things_are_never_offered():
     """拿走一样东西以后，商店里、包里、选盲注时都碰不到它；别的照给。"""
     rng = random.Random(0)

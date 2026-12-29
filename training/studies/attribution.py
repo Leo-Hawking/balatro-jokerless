@@ -4,7 +4,7 @@
     python -m training.studies.attribution without mean0   # 从策略手里一样一样拿走，同样的开局再打一遍，通关率各掉多少
     python -m training.studies.attribution ladder          # 每个阶段练完的策略，都打同一批开局
     python -m training.studies.attribution lifts mean0     # 一路上 Boss 过关率涨的部分，等级、强化牌、优惠券、打法各占多少。要先 score 过 ladder-1 到 ladder-6 和这个版本，约半分钟
-    python -m training.studies.attribution swap mean0      # 出牌、商店各换回刚开始冲第 8 底注时的那一个
+    python -m training.studies.attribution swap mean0      # 出牌、商店各换回以前的，两种以前：刚开始冲第 8 底注时的，和通关率翻倍之前的
     python -m training.studies.attribution tell mean0      # 只读存好的结果，打印几张表
 
 开局都是 rounds.py 考试用的那 8,192 个的前 GAMES 个，所以每一行都能成对地比。
@@ -227,13 +227,20 @@ def play(nets, jobs, stock, workers=8, block=8192):
 
 
 def without(name, games=GAMES, only=None):
-    """同一批开局，每种拿走一样东西各打一遍，混在一起打，省时间。照常打的那一份已经考过，不重打。"""
-    runs, begun, cases = np.load(rounds.path(name))["runs"].tolist(), time.time(), [k for k in WITHOUT if k != "照常" and (only is None or k in only)]
-    roots, level = rounds.openings()[:games], int(goods(runs[0]))
-    end = play(pair(runs[0] if len(runs) == 1 else runs), [(r, None, 1.0, 0, Stock(level, ",".join(WITHOUT[k]))) for k in cases for r in roots], goods(runs[0]))
+    """同一批开局，每种拿走一样东西各打一遍，两种混在一起打，省时间。打完两种就存一次，断了重跑会接着打。照常打的那一份已经考过，不重打。"""
+    runs, begun, f = np.load(rounds.path(name))["runs"].tolist(), time.time(), OUT / f"without-{name}.npz"
+    done = {}
+    if f.exists():
+        with np.load(f) as z:
+            done = dict(zip(z["cases"].tolist(), z["stage"]))
+    todo = [k for k in WITHOUT if k != "照常" and k not in done and (only is None or k in only)]
     OUT.mkdir(exist_ok=True)
-    np.savez_compressed(OUT / f"without-{name}.npz", cases=np.array(cases), stage=end.reshape(len(cases), games))
-    print(f"{name}：{len(cases)} 种，各 {games:,} 局，{time.time() - begun:.0f} 秒", flush=True)
+    roots, stock, nets = rounds.openings()[:games], goods(runs[0]), pair(runs[0] if len(runs) == 1 else runs)
+    for some in itertools.batched(todo, 2):
+        end = play(nets, [(r, None, 1.0, 0, Stock(int(stock), ",".join(WITHOUT[k]))) for k in some for r in roots], stock)
+        done |= dict(zip(some, end.reshape(len(some), games)))
+        np.savez_compressed(f, cases=np.array([*done]), stage=np.array([*done.values()]))
+        print(f"{name}：没有" + "，没有".join(f"{k} {(done[k] == 24).mean():.2%}" for k in some) + f"，{time.time() - begun:.0f} 秒", flush=True)
 
 
 # ---------------------------------------------------------------- 四、一路上每个阶段，和出牌、商店各占多少
@@ -247,7 +254,7 @@ STAGES = {  # 阶段 → 那时练完的几次训练，见 docs/TRAINING_LOG.md 
     "三个策略的投票教给一个网络": ["T8-T8112-s121-wide"],
     "接着练，Boss 专项练习": [f"T8-T8121-s13{k}-main" for k in (1, 2, 3)],
 }
-FIRST = "每过一个底注都给分"  # 换回旧的出牌、旧的商店时，用这个阶段的
+BEFORE = ("每过一个底注都给分", "多打普通开局，1.5 倍曲线")  # 换回旧的出牌、旧的商店时，用这两个阶段的
 
 
 def ladder(games=GAMES):
@@ -267,17 +274,21 @@ def ladder(games=GAMES):
 
 
 def swap(name, games=GAMES):
-    """新的出牌配旧的商店，旧的出牌配新的商店。旧的是 FIRST 那几次训练，平分这批开局。商店开放到哪一档，跟着商店网络走。"""
-    run, roots, out = np.load(rounds.path(name))["runs"].tolist()[0], rounds.openings()[:games], {}
-    new, old = pair(run), STAGES[FIRST]
-    for key in ("新出牌，旧商店", "旧出牌，新商店"):
-        out[key] = []
-        for r, mine in zip(old, np.array_split(np.arange(games), len(old))):
-            was, stock = pair(r), goods(r if key.endswith("旧商店") else run)
-            out[key].append(play((new[0], was[1]) if key.endswith("旧商店") else (was[0], new[1]), [(roots[i], None, 1.0, 0, stock) for i in mine], stock))
-        out[key] = np.concatenate(out[key])
-        print(f"{key}：通关 {(out[key] == 24).mean():.2%}", flush=True)
-    np.savez_compressed(OUT / f"swap-{name}.npz", **out)
+    """新的出牌配旧的商店，旧的出牌配新的商店。旧的是 BEFORE 那两个阶段的几次训练，平分这批开局。商店开放到哪一档，跟着商店网络走。"""
+    run, roots = np.load(rounds.path(name))["runs"].tolist()[0], rounds.openings()[:games]
+    new = pair(run)
+    for what in BEFORE:
+        if (f := OUT / f"swap-{name}-{[*STAGES].index(what)}.npz").exists():
+            continue
+        old, out = STAGES[what], {}
+        for key in ("新出牌，旧商店", "旧出牌，新商店"):
+            out[key] = []
+            for r, mine in zip(old, np.array_split(np.arange(games), len(old))):
+                was, stock = pair(r), goods(r if key.endswith("旧商店") else run)
+                out[key].append(play((new[0], was[1]) if key.endswith("旧商店") else (was[0], new[1]), [(roots[i], None, 1.0, 0, stock) for i in mine], stock))
+            out[key] = np.concatenate(out[key])
+            print(f"{what}，{key}：通关 {(out[key] == 24).mean():.2%}", flush=True)
+        np.savez_compressed(f, **out)
 
 
 # ---------------------------------------------------------------- 五、一路上过关率涨的部分来自哪里
@@ -502,9 +513,10 @@ def climbed(name):
     return out
 
 
-def swapped(name):
-    """出牌、商店各用新的还是旧的，四种搭配：{(出牌, 商店): (通关率, 平均过几个底注)}。"""
-    f, n = OUT / f"swap-{name}.npz", [*STAGES].index(FIRST)
+def swapped(name, what=BEFORE[0]):
+    """出牌、商店各用新的还是旧的，四种搭配：{(出牌, 商店): (通关率, 平均过几个底注)}。旧的是 what 这个阶段的。"""
+    n = [*STAGES].index(what)
+    f = OUT / f"swap-{name}-{n}.npz"
     if not f.exists() or not (OUT / f"ladder-{n}.npz").exists():
         return {}
     z, tell_ = np.load(f), lambda s: (float((s == 24).mean()), float((s // 3).mean()))
@@ -532,8 +544,9 @@ def tell(name):
     out += ["", *text.table(["阶段", "通关", "平均过几个底注", "比上一阶段多过", "通关多几个百分点"], [[w, f"{p:.1%}", f"{m:.2f}", d and say(d) or "", q and say(q, 1) or ""] for w, _, p, m, d, q in climbed(name)])]
     out += ["", *told_lifts(name), "第 8 底注的 Boss，别的都一样，再多一样东西，过关率多几个百分点：" + "，".join(f"{k} {v:+.1f} ±{e:.1f}" for k, (v, e) in one_more(name).items())]
     out.append("同样 18 到 21 级，第 8 底注的 Boss 过几成：" + "，".join(f"{w} {q:.0%}（{n} 场）" for w, n, q in alike(name)))
-    if x := swapped(name):
-        out += ["", *text.table(["出牌、商店", "通关", "平均过几个底注"], [[f"{a}出牌，{b}商店", f"{p:.1%}", f"{m:.2f}"] for (a, b), (p, m) in x.items()])]
+    for what in BEFORE:
+        if x := swapped(name, what):
+            out += ["", *text.table([f"旧的是“{what}”", "通关", "平均过几个底注"], [[f"{a}出牌，{b}商店", f"{p:.1%}", f"{m:.2f}"] for (a, b), (p, m) in x.items()])]
     return out
 
 

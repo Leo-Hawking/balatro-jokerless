@@ -16,6 +16,8 @@ class StartState(TypedDict, total=False):
     dollars: int
     levels: Mapping[str, int]
     consumables: Sequence[str]
+    ante: int
+    """Start at the Small Blind of this Ante, 1 to 8"""
 
 SUITS: tuple[str, ...]
 EDITIONS: tuple[str, ...]

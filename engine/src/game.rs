@@ -2,6 +2,7 @@
 
 use crate::action::{Action, CardSet, Targets};
 use crate::card::{Card, Edition, sort_hand};
+use crate::guess;
 use crate::item::{Consumable, Item, Offer, Tag, price, sell_price};
 use crate::rng::{Key, Rng};
 use crate::rules::*;
@@ -236,6 +237,18 @@ impl State {
         s.shuffle_deck("shuffle", rng);
         s.enter_blind_select(rng);
         s
+    }
+
+    /// 自定义开局用：直接来到后面某个底注的小盲
+    pub(crate) fn skip_to(&mut self, ante: i32, rng: &mut impl Rng) {
+        for a in self.ante + 1..=ante {
+            self.ante = a;
+            self.boss = self.draw_boss(rng);
+            self.round += 3;
+        }
+        self.voucher = Some(self.draw_voucher(false, rng));
+        self.skip_tags = [self.draw_tag(rng), self.draw_tag(rng)];
+        self.enter_blind_select(rng);
     }
 
     pub fn has(&self, v: Voucher) -> bool {
@@ -727,12 +740,18 @@ impl State {
                 _ => false,
             };
             card.hidden = card.face_down;
+            card.could = if card.hidden { self.nothing_known() } else { 0 };
             self.hand.push(card);
         }
         self.known_bottom = self.known_bottom.min(self.deck.len());
         if count > 0 {
             sort_hand(&mut self.hand);
+            guess::narrow(&mut self.hand);
         }
+    }
+    /// 还没看过排序时，一张暗牌可能是什么。The Mark 只遮人头牌，这一点玩家知道
+    pub fn nothing_known(&self) -> guess::Could {
+        if self.blind_is(Blind::TheMark) { guess::FACES } else { guess::ANY }
     }
 
     /// 从手里拿走一组牌，按从左到右的顺序返回
@@ -749,14 +768,15 @@ impl State {
         });
         out
     }
-    /// 弃掉一组牌，紫封生成塔罗牌
+    /// 弃掉一组牌，紫封生成塔罗牌。弃掉的暗牌不再记着推出过什么
     fn throw_away(&mut self, set: CardSet, rng: &mut impl Rng) {
         for card in self.take_from_hand(set) {
             if card.seal == Some(Seal::Purple) && !card.debuffed && self.consumables.len() < self.consumable_slots {
                 let tarot = self.draw_tarot("Tarot8ba", rng);
                 self.receive(tarot);
             }
-            self.discard.push(Card { face_down: false, ..card });
+            let could = if card.hidden { self.nothing_known() } else { 0 };
+            self.discard.push(Card { face_down: false, could, ..card });
         }
     }
     fn release_forced(&mut self) {
@@ -780,12 +800,15 @@ impl State {
 
     fn play(&mut self, set: CardSet, rng: &mut impl Rng) {
         self.release_forced();
-        let mut played: Vec<Card> = self.play_positions(set).into_iter().map(|i| self.hand[i]).collect();
+        let places = self.play_positions(set);
+        // 打出的暗牌翻开后，还留在手里的暗牌刚才排在它前面还是后面，玩家记得
+        places.iter().for_each(|&i| self.hand[i].reveal());
+        guess::narrow(&mut self.hand);
+        let mut played: Vec<Card> = places.into_iter().map(|i| self.hand[i]).collect();
         self.take_from_hand(set);
         for c in &mut played {
             c.played_this_ante = true;
             c.face_down = false;
-            c.hidden = false;
         }
         self.hands_left -= 1;
 
@@ -875,7 +898,7 @@ impl State {
         self.blind = None;
         self.each_card(|c| {
             c.debuffed = false;
-            c.hidden = false;
+            c.reveal();
         });
 
         self.shuffle_deck(Key::at("cashout", self.ante), rng);
@@ -1090,6 +1113,7 @@ impl State {
             self.last_used = Some(c);
         }
         self.release(c);
+        guess::narrow(&mut self.hand); // 翻开的、改过的牌现在排在哪里，玩家看得到
     }
 
     fn whole_hand(&self) -> CardSet {
@@ -1110,7 +1134,7 @@ impl State {
         let blind = self.blind.map(|b| b.blind);
         for i in positions(set) {
             f(&mut self.hand[i]);
-            self.hand[i].hidden = false;
+            self.hand[i].reveal();
             if let Some(b) = blind {
                 self.hand[i].update_debuff(b);
             }
@@ -1157,7 +1181,7 @@ impl State {
             self.hand.swap(change, copy_from);
         }
         let (left, right) = (change.min(copy_from), change.max(copy_from));
-        self.hand[right].hidden = false;
+        self.hand[right].reveal();
         let (old, source) = (self.hand[left], self.hand[right]);
         self.hand[left] = Card {
             id: old.id,
@@ -1183,7 +1207,7 @@ impl State {
             }
             (Spectral::Cryptid, Targets::Set(set)) => {
                 let source = &mut self.hand[set.trailing_zeros() as usize];
-                source.hidden = false; // 复制出来的牌正面朝上
+                source.reveal(); // 复制出来的牌正面朝上
                 let source = *source;
                 for _ in 0..CRYPTID_CARDS {
                     let id = self.new_id();

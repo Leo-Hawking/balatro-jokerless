@@ -1,8 +1,9 @@
-//! 训练接口（PLAN 第 9 节）：状态、随机数，以及只按看得到的内容编排的手牌顺序。
+//! 训练接口（PLAN 第 9 节）：状态、随机数，以及手牌的编排顺序。
 
 use crate::action::{Action, CardSet, Targets};
 use crate::card::Card;
 use crate::game::{Illegal, Phase, Slot, State, positions};
+use crate::guess::{self, Guess};
 use crate::item::Consumable;
 use crate::observe::Observation;
 use crate::rng::{Fast, Key, Rng, Streams};
@@ -51,14 +52,14 @@ pub struct Start {
     pub dollars: Option<i64>,
     pub levels: Vec<(HandKind, u32)>,
     pub consumables: Vec<Consumable>,
+    /// 从第几底注的小盲开始。前面每个底注算已经出过一个 Boss
+    pub ante: Option<i32>,
 }
 
 #[derive(Clone)]
 pub struct Env {
     pub state: State,
     rng: Source,
-    /// 决定暗牌之间的先后，和牌面无关
-    salt: u64,
     /// 曾经显示过的 Orbital 牌型：底注和盲注位置
     orbital_seen: Vec<(i32, Slot)>,
 }
@@ -72,33 +73,23 @@ impl Env {
         if !(score_scale > 0.0 && score_scale.is_finite()) {
             return Err(Illegal("score_scale 必须是正数"));
         }
-        let (mut rng, salt) = match seed {
-            Seed::Fast(n) => (Source::Fast(Fast(mix(n))), mix(!n)),
-            Seed::Original(text) => {
-                let salt = text.bytes().fold(0, |h, b| mix(h ^ b as u64));
-                (Source::Original(Streams::new(&text)), salt)
-            }
+        let mut rng = match seed {
+            Seed::Fast(n) => Source::Fast(Fast(mix(n))),
+            Seed::Original(text) => Source::Original(Streams::new(&text)),
         };
         let mut state = State::new(&mut rng);
         state.score_scale = score_scale;
         apply_start(&mut state, start, &mut rng)?;
-        let mut env = Self { state, rng, salt, orbital_seen: vec![] };
+        let mut env = Self { state, rng, orbital_seen: vec![] };
         env.note_orbital();
         Ok(env)
     }
 
     /// 依次列出每张手牌的真实位置：看得见的在前，暗牌在后。
-    /// 真实手牌是按点数排好的，直接用会透露暗牌的大小，所以暗牌之间按随机数排
+    /// 暗牌之间按点数从大到小：玩家把手牌按点数排好，就能看到它们的先后
     pub fn order(&self) -> Vec<u8> {
         let hand = &self.state.hand;
-        let mut order: Vec<u8> = (0..hand.len() as u8).filter(|&i| !hand[i as usize].hidden).collect();
-        let known = order.len();
-        if known < hand.len() {
-            order.extend(self.state.hidden_hand().map(|i| i as u8));
-            let salt = mix(self.salt ^ self.state.round as u64);
-            order[known..].sort_by_key(|&i| mix(salt ^ hand[i as usize].id as u64));
-        }
-        order
+        (0..hand.len()).filter(|&i| !hand[i].hidden).chain(guess::hidden(hand)).map(|i| i as u8).collect()
     }
 
     pub fn observe(&self) -> Observation {
@@ -107,7 +98,7 @@ impl Env {
 
     /// 全部合法动作。手牌位置按 `observe().hand` 数，列表的顺序也不透露暗牌
     pub fn legal_actions(&self) -> Vec<Action> {
-        if self.state.hidden_hand().next().is_none() {
+        if !self.state.hand.iter().any(|c| c.hidden) {
             return self.state.legal_actions();
         }
         let mut shown = self.state.clone();
@@ -123,8 +114,8 @@ impl Env {
         Ok(())
     }
 
-    /// 把 `observe().hand` 里的位置换成真实位置
-    fn to_state(&self, action: Action) -> Result<Action, Illegal> {
+    /// 把 `observe().hand` 里的位置换成真实位置，也就是游戏里从左数第几张
+    pub fn to_state(&self, action: Action) -> Result<Action, Illegal> {
         let order = self.order();
         let one = |i: u8| order.get(i as usize).copied().ok_or(Illegal("没有这张手牌"));
         let set = |s: CardSet| positions(s).try_fold(0, |out, i| Ok(out | 1 << one(i as u8)?));
@@ -162,31 +153,35 @@ impl Env {
 
     /// 重新抽取所有看不见的东西，包括以后的随机数。`observe()` 不变。
     ///
+    /// 手里的暗牌只在排序允许的可能里抽，每一种机会均等。
     /// 结果只取决于看得到的内容和 `seed`，和真实的隐藏内容无关，所以搜索时不会偷看。
     /// 牌库底位置公开的牌（同一商店里用过的手牌、新买的牌）留在原位。
     pub fn resample_hidden(&mut self, seed: u64) {
         let mut rng = Fast(mix(seed));
-        self.salt = mix(!seed);
         let s = &mut self.state;
 
-        // 看不见的牌收到一起，按创建序号排好再洗，去掉原来的顺序
-        let mut pool = s.deck.split_off(s.known_bottom);
-        let slots = [&mut s.hand, &mut s.discard].map(|cards| {
-            let hidden: Vec<Card> = cards.extract_if(.., |c| c.hidden).collect();
-            pool.extend(&hidden);
-            hidden.iter().map(|c| (c.face_down, c.forced)).collect::<Vec<_>>()
-        });
-        pool.sort_by_key(|c| c.id);
-        rng.shuffle(&mut pool, "");
-        // The Mark 只遮人头牌，这一点玩家知道
-        let faces_only = s.blind.is_some_and(|b| b.blind == Blind::TheMark);
-        for (cards, slots) in [&mut s.hand, &mut s.discard].into_iter().zip(slots) {
-            for (face_down, forced) in slots {
-                let i = pool.iter().rposition(|c| !faces_only || c.is_face()).expect("原来的暗牌都在里面");
-                cards.push(Card { hidden: true, face_down, forced, ..pool.remove(i) });
+        // 看不见的牌收到一起，按创建序号排好，去掉原来的顺序。暗牌留下的空位照旧，只换里面的牌
+        let mut pool = s.unseen();
+        s.deck.truncate(s.known_bottom);
+        let fill = |slot: &mut Card, c: Card| *slot = Card { hidden: true, face_down: slot.face_down, forced: slot.forced, could: slot.could, ..c };
+        let at = guess::hidden(&s.hand);
+        if !at.is_empty() {
+            let guess = Guess::new(&s.hand, &at, &pool);
+            let mut picked = guess.pick(rng.roll(""), |n| rng.pick("", n) - 1);
+            at.iter().zip(&picked).for_each(|(&i, &j)| fill(&mut s.hand[i], pool[j]));
+            picked.sort_unstable();
+            for &j in picked.iter().rev() {
+                pool.remove(j);
             }
         }
-        s.deck.extend(pool.into_iter().map(|c| Card { hidden: false, face_down: false, ..c }));
+        rng.shuffle(&mut pool, "");
+        let hidden: Vec<Card> = s.discard.extract_if(.., |c| c.hidden).collect(); // 弃牌堆的次序看不到，一律放到最后
+        for mut slot in hidden {
+            let i = pool.iter().rposition(|c| slot.could >> guess::kind(c) & 1 == 1).expect("原来的暗牌都在里面");
+            fill(&mut slot, pool.remove(i));
+            s.discard.push(slot);
+        }
+        s.deck.extend(pool);
 
         if !s.voucher_known() {
             s.voucher = Some(s.draw_voucher(false, &mut rng));
@@ -251,6 +246,12 @@ fn apply_start(s: &mut State, start: &Start, rng: &mut Source) -> Result<(), Ill
     }
     if let Some(dollars) = start.dollars {
         s.dollars = dollars;
+    }
+    if let Some(ante) = start.ante {
+        if !(1..=WIN_ANTE as i32).contains(&ante) {
+            return Err(Illegal("只能从第 1 到第 8 底注开始"));
+        }
+        s.skip_to(ante, rng);
     }
     for &(hand, level) in &start.levels {
         if level < 1 {

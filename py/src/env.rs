@@ -43,6 +43,7 @@ fn start(d: &Bound<'_, PyDict>) -> PyResult<Start> {
                 out.vouchers = keys.iter().map(one).collect::<PyResult<_>>()?;
             }
             "dollars" => out.dollars = Some(value.extract()?),
+            "ante" => out.ante = Some(value.extract()?),
             "levels" => {
                 for (hand, level) in value.cast::<PyDict>()? {
                     let hand = convert::find("牌型", HandKind::ALL, HandKind::key, &hand.extract::<String>()?)?;

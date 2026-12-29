@@ -1,5 +1,6 @@
 //! 游戏牌，以及 Boss 让哪些牌失效。
 
+use crate::guess::Could;
 use crate::rules::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,6 +46,8 @@ pub struct Card {
     pub face_down: bool,
     /// 玩家不知道这是哪张牌。背面朝下抽到时开始，打出、被消耗牌改过或回合结束后公开；弃掉不公开
     pub hidden: bool,
+    /// 暗牌：玩家从排序里能推出的可能，见 guess.rs。明牌是 0
+    pub could: Could,
     /// Cerulean Bell 强制选中
     pub forced: bool,
 }
@@ -63,6 +66,7 @@ impl Card {
             origin: suit,
             face_down: false,
             hidden: false,
+            could: 0,
             forced: false,
         }
     }
@@ -81,11 +85,21 @@ impl Card {
     pub fn is_face(&self) -> bool {
         !self.is_stone() && (11..=13).contains(&self.rank)
     }
-    /// 手牌排序的值，从大到小（card.lua:950）。相等时旧牌在前
-    fn sort_value(&self) -> f64 {
-        let m = if self.is_stone() { -1000.0 } else { 1.0 };
+    /// 手牌排序的值，从大到小（card.lua:950）。玩家能选按点数排还是按花色排
+    fn sort_value(&self, suits_first: bool) -> f64 {
+        let m = if self.is_stone() { -1000.0 } else if suits_first { 1000.0 } else { 1.0 };
         let (r, s, o) = (self.rank as usize, self.suit as usize, self.origin as usize);
         RANK_CHIPS[r] + SORT_SUIT[s] * m + SORT_ORIGIN[o] * 0.0001 * m + SORT_FACE[r]
+    }
+    /// 排在另一张牌前面。值相等时旧牌在前
+    pub fn sorts_before(&self, other: &Card, suits_first: bool) -> bool {
+        let at = |c: &Card| c.sort_value(suits_first);
+        at(other).total_cmp(&at(self)).then(self.id.cmp(&other.id)).is_lt()
+    }
+    /// 玩家看到了这张牌
+    pub fn reveal(&mut self) {
+        self.hidden = false;
+        self.could = 0;
     }
     /// 判断同花时算不算这个花色。失效的万能牌只算原花色
     pub fn flushes_as(&self, suit: Suit) -> bool {
@@ -106,5 +120,5 @@ impl Card {
 
 /// 抽牌后手牌的排列顺序
 pub fn sort_hand(cards: &mut [Card]) {
-    cards.sort_by(|a, b| b.sort_value().total_cmp(&a.sort_value()).then(a.id.cmp(&b.id)));
+    cards.sort_by(|a, b| b.sort_value(false).total_cmp(&a.sort_value(false)).then(a.id.cmp(&b.id)));
 }

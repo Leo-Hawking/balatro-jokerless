@@ -10,7 +10,7 @@
 //!
 //!     cargo run --release -p balatro-diff -- --monte-carlo [--samples N] [--games N] [--jobs N] [--output 文件]
 //!
-//! 真机抽查见 probe.rs 和 oracle/real/：先 --probe-plan <目录>，真机跑完再 --probe-check <目录>。
+//! 真机抽查见 probe.rs 和 oracle/real/：先 --probe-plan <目录>，真机跑完再 --probe-check <目录>。两步都加 --games <文件> 就照文件里的对局打。
 //!
 //! 默认直接调用原版计分函数；--full 走完整的出牌流程，慢得多，用来确认前者没有失真。
 
@@ -112,10 +112,10 @@ fn main() {
     }
     let path = |name: &str| args.iter().position(|a| a == name).map(|i| Path::new(&args[i + 1]));
     if let Some(dir) = path("--probe-plan") {
-        return probe::plan(dir, option("--jobs", 4) as usize);
+        return probe::plan(dir, option("--jobs", 4) as usize, path("--games"));
     }
     if let Some(dir) = path("--probe-check") {
-        std::process::exit(!probe::check(dir, option("--jobs", 4) as usize) as i32);
+        std::process::exit(!probe::check(dir, option("--jobs", 4) as usize, path("--games")) as i32);
     }
     if args.iter().any(|a| a == "--monte-carlo") {
         let output = path("--output");

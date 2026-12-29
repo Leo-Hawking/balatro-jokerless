@@ -4,6 +4,7 @@ pub mod action;
 pub mod card;
 pub mod env;
 pub mod game;
+pub mod guess;
 pub mod item;
 pub mod observe;
 pub mod rng;

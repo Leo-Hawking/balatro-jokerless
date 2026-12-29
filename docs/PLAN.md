@@ -436,7 +436,7 @@ The environment returns only 1 for a win and 0 for a loss, plus a record of even
 | Question | Default | Impact |
 |---|---|---|
 | Is the VM WSL2, or VMware or VirtualBox | Written for WSL2 | Only affects copying files and later GPU use |
-| May the AI use sorting to infer face-down cards? A human can switch between sorting by rank and by suit to guess them | Not in the first version | Concerns The House, The Wheel, The Fish and The Mark; the win rate will be slightly lower |
+| May the AI use sorting to infer face-down cards? A human can switch between sorting by rank and by suit to guess them | Yes since 2026-12-27 (not in the first version) | Concerns The House, The Wheel, The Fish and The Mark |
 | Treat all vouchers as unlocked | Yes | If the save has not unlocked everything, real-game probabilities differ |
 | Write the simulator in Rust | Yes | C++ with pybind11 would also work; nothing else changes |
 

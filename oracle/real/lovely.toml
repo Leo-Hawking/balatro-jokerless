@@ -15,6 +15,12 @@ before = "main.lua"
 name = "game_api"
 
 [[patches]]
+[patches.module]
+source = "show.lua"
+before = "main.lua"
+name = "show"
+
+[[patches]]
 [patches.copy]
 target = "main.lua"
 position = "append"

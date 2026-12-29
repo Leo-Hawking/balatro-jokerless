@@ -1,5 +1,6 @@
 -- 真机抽查 mod（PLAN 8.3 节）：用指定种子和目标分系数开无小丑，按文件执行动作，每步写一次状态。
 -- 由 lovely 接在 main.lua 后面运行。只在 oracle/real/run.sh 建的游戏副本里用，见 oracle/README.md。
+-- 环境变量 PROBE_SHOW 是 1 时慢慢打给人看，见 show.lua；动作和结果不变。
 do
   local json, folder = require 'json', os.getenv('PROBE_DIR')
   local job = os.getenv('PROBE_JOB')
@@ -17,14 +18,17 @@ do
 
   G.SETTINGS.tutorial_complete, G.SETTINGS.tutorial_progress = true, nil
   G.SETTINGS.crashreports = false
-  G.SETTINGS.GAMESPEED = 4 -- 游戏自带的最高速度
-  G.SETTINGS.SOUND.volume = 0
+  local show = os.getenv('PROBE_SHOW') == '1' and require 'show' (folder) or nil
+  G.SETTINGS.GAMESPEED = show and show.speed or 4 -- 4 是游戏自带的最高速度
+  if show then G.SETTINGS.language = 'zh_CN' end
+  G.SETTINGS.SOUND.volume = 0 -- 打给人看时，第一个窗口由 show.lua 打开声音
   G.SETTINGS.WINDOW.screenmode, G.SETTINGS.WINDOW.vsync = 'Windowed', 0
 
   local api, dollars_ready, resume
   local load_original = love.load
   function love.load(...)
     load_original(...)
+    if show then show.window() end
     G.STEAM = nil
     for _, set in ipairs { G.P_CENTERS, G.P_TAGS, G.P_BLINDS, G.P_SEALS } do -- 内容全部解锁
       for _, v in pairs(set) do v.unlocked, v.discovered, v.alerted = true, true, true end
@@ -81,6 +85,7 @@ do
     local count = 0
     for line in io.lines(folder .. '\\plan_' .. job .. '.jsonl') do
       local m, before = json.decode(line), love.timer.getTime()
+      if show then show.before(m) end
       if m.cmd == 'start' then
         count, dollars_ready = count + 1, nil
         G.FUNCS.start_run(nil, { stake = 1, seed = m.seed, challenge = challenge, score_scale = m.score_scale, probe_run = count })
@@ -90,18 +95,31 @@ do
       end
       settle()
       write { ok = true, seconds = love.timer.getTime() - before, state = api.dump() }
+      if show and api.outcome() then show.over() end
     end
+    if show then show.finish() end
     write { done = true, version = G.VERSION, fps = love.timer.getFPS(), speed = G.SETTINGS.GAMESPEED }
   end
 
   local update_original = love.update
-  function love.update(dt)
+  local function tick(dt)
     update_original(dt)
     resume = resume or coroutine.create(run)
     if coroutine.status(resume) == 'dead' then return end
     local ok, why = coroutine.resume(resume)
     if not ok then write { ok = false, error = type(why) == 'table' and json.encode(why) or tostring(why) } end
     if coroutine.status(resume) == 'dead' then love.event.quit() end
+  end
+  function love.update(dt)
+    tick(dt)
+    if show then show.rush(tick) end
+  end
+  if show then
+    local draw_original = love.draw
+    function love.draw()
+      if show.skipping then return show.cover() end
+      draw_original(); show.draw(); show.film()
+    end
   end
   function love.errorhandler(why)
     write { ok = false, error = debug.traceback(tostring(why)) }

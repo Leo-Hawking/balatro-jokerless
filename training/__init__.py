@@ -7,4 +7,5 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("BALATRO_ROOT") or Path(__file__).resolve().parents[1])
 os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "4")
+os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")  # 显存少留碎块。不设的话一个训练占着 4 GB，实际只用 2 GB，两个一起跑就不够了
 os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(ROOT / "data" / "torch-cache"))

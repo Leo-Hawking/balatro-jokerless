@@ -6,9 +6,12 @@ from collections import Counter
 import numpy as np
 import torch
 from torch import nn
+from torch.utils._pytree import tree_map
+from torch.utils.checkpoint import checkpoint
 
 from . import former
-from .encoding import DEVICE, Features, compiled, encode, features
+from .encoding import DEVICE, N_HAND, Features, compiled, encode, features, width
+from .models import together
 from .rewards import gae
 
 
@@ -64,10 +67,8 @@ def collect(net, games, steps, lam, draws=True):
 
 
 def pick(batch, i):
-    out = {k: type(v)(*(f[i] for f in v)) if k == "x" else v[i] for k, v in batch.items()}
-    if hasattr(out["x"], "open"):  # 紧凑存着的出牌局面，用到时才展开，见 tarot.Packed
-        out["x"] = out["x"].open()
-    return out
+    """取其中几行。出牌局面是紧凑存着的（tarot.Packed），过网络时才展开，见 think。"""
+    return {k: type(v)(*(None if f is None else f[i] for f in v)) if k == "x" else v[i] for k, v in batch.items()}
 
 
 @torch.no_grad()
@@ -76,7 +77,7 @@ def ratio_error(net, batch, size=1000):
     worst = 0.0
     for i in torch.arange(len(batch["act"]), device=DEVICE).split(size):
         b = pick(batch, i)
-        logp = net(b["x"]).joint().gather(1, b["act"][:, None])[:, 0]
+        logp = plainly(b["x"], net).joint().gather(1, b["act"][:, None])[:, 0]
         worst = max(worst, ((logp - b["logp"]).exp() - 1).abs().max().item())
     return worst
 
@@ -89,12 +90,28 @@ def judge(out, ret):
     return (wrong * out.view.ahead).sum(1).mean()
 
 
-_quick = compiled(lambda x, net: net(x))
+_fixes = compiled(lambda x, net: net.fixes(x))
 
 
 def think(x, net):
-    """训练时过一遍网络。只编译 Transformer，能快一倍多；集合网络本来就快，编译后宽的那种还会在显卡上报错。"""
-    return _quick(x, net) if hasattr(net, "core") else net(x)
+    """训练时过一遍网络。只编译 Transformer 那部分，能快一倍多。集合网络本来就快，而且它的反向传播编译以后，在有些尺寸下会让显卡报地址错误，所以一律照常算，
+    包括垫在 Transformer 底下的那个。"""
+    return plainly(x, net, (lambda part, net: net(part, _fixes(part, net))) if hasattr(net, "core") else None)
+
+
+def plainly(x, net, fast=None):
+    """过一遍网络。紧凑存着的出牌局面先展开，手牌超过 8 张的分开算。fast 是编译过的走法，只给手牌不超过 8 张的用。"""
+    go = lambda f, usual=True: fast(f, net) if fast and usual else net(f)
+    if not hasattr(x, "parts"):
+        return go(x)
+    return together([(i, _few(part, net) if width(part.cards) > 12 else go(part.open(), width(part.cards) == N_HAND)) for i, part in x.parts()])
+
+
+def _few(x, net, size=8):
+    """手牌 13 张以上：16 张有 6,884 种选法，一个局面求导要留几十兆的中间结果。一次算 8 个，中间结果不留，求导时重算。"""
+    some = [type(x)(*(None if f is None else f[i : i + size] for f in x)) for i in range(0, len(x.cards), size)]
+    outs = [checkpoint(lambda part: net(part.open()), part, use_reentrant=False) if torch.is_grad_enabled() else net(part.open()) for part in some]
+    return tree_map(lambda *xs: None if xs[0] is None else torch.cat(xs), *outs)
 
 
 def value_only(net, name):
@@ -104,14 +121,32 @@ def value_only(net, name):
     return name.startswith("far.")
 
 
-def update(net, opt, batch, cfg, actor_on=True, teach=0.0):
+def echo(x, joint, view, mentor):
+    """学老师的损失：老师在同样的局面会怎么打，自己就往那边靠。mentor 是一个策略，或者几个一起投票（见 vote.Vote）。
+    打法比照整个概率分布（KL 散度），不只看最好的那一件；估价比照老师给的每个底注的机会。老师当场重算，不存概率，手牌多的局面一行就有三千多个数。
+    返回打法的损失、估价的损失、最想做的事和老师一样的占多少。"""
+    with torch.no_grad():
+        lead = think(x, mentor)
+        want, chance = lead.joint().float().softmax(1), lead.view.chance  # 投票是对数概率取平均，要重新归一
+    play = (want * (want.clamp(min=1e-12).log() - joint.clamp(min=-50))).sum(1).mean()
+    wrong = nn.functional.binary_cross_entropy_with_logits(view.logit, chance.clamp(0, 1), reduction="none")
+    return play, (wrong * view.ahead).sum(1).mean(), (joint.argmax(1) == want.argmax(1)).float().mean()
+
+
+SHARE, HEAVIEST = 0.02, 20  # 有建议的局面合起来至少相当于全部的 2%，每个最多加重 20 倍
+
+
+def update(net, opt, batch, cfg, actor_on=True, teach=0.0, mentor=None, follow=0.0, alone=True):
     """batch 里可以带 free：这一步是否真的有得选。没得选的不进策略损失，只训练价值。actor_on=False 时只校准价值头，策略不动。
     batch 里还可以带教材（见 joint.lesson）：hint 是手写规则建议的动作，没有建议的是 -1；calm 标出该照旧打的局面，old 是原来的打法（对数概率）。
-    teach 是跟着教材学的力度，1 相当于建议的动作优势高出一个标准差。"""
+    teach 是跟着教材学的力度，1 相当于建议的动作优势高出一个标准差。有建议的局面太少时，每个加重几倍，合起来凑够 SHARE，不然教了等于没教。
+    old 只有 4 列时，按住的是出牌、弃牌、用哪张塔罗牌各占多大机会，见 joint.making_room。
+    mentor 给了就学它的打法，力度是 follow，见 echo。alone=False 时只学老师，这批牌局的输赢只用来校准价值。"""
     free = batch["free"] if "free" in batch else torch.ones_like(batch["adv"])
     real = batch["adv"][free > 0]
     adv = (batch["adv"] - real.mean()) / (real.std() + 1e-8) * free
     batch = {**batch, "adv": adv, "free": free}
+    heavy = (SHARE / (batch["hint"] >= 0).float().mean().clamp(min=1e-9)).clamp(1, HEAVIEST) if teach else 1.0
     logs, still = [], [] if actor_on else [p for name, p in net.named_parameters() if not value_only(net, name)]
     for _ in range(cfg.epochs):
         for i in torch.randperm(len(adv), device=DEVICE).split(cfg.minibatch):
@@ -123,10 +158,15 @@ def update(net, opt, batch, cfg, actor_on=True, teach=0.0):
             actor = -torch.min(ratio * b["adv"], ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * b["adv"]).sum() / b["free"].sum().clamp(min=1)
             critic = judge(out, b["ret"])
             entropy = out.entropy().mean()
-            loss = actor + cfg.value_coef * critic - cfg.entropy_coef * entropy if actor_on else critic
+            loss = actor + cfg.value_coef * critic - cfg.entropy_coef * entropy if actor_on and alone else cfg.value_coef * critic if actor_on else critic
+            apart = same = torch.zeros((), device=DEVICE)
+            if follow and actor_on:
+                apart, value, same = echo(b["x"], joint, out.view, mentor)
+                loss = loss + follow * (apart + cfg.value_coef * value)
             if teach and actor_on:
-                loss = loss - teach * (joint.gather(1, b["hint"].clamp(min=0)[:, None])[:, 0] * (b["hint"] >= 0)).mean()
-                loss = loss - teach * ((b["old"].float().exp() * joint.clamp(min=-50)).sum(1) * b["calm"]).mean()  # 做不了的动作原来的概率是 0，截到 -50 只是免得 0 乘无穷
+                loss = loss - teach * heavy * (joint.gather(1, b["hint"].clamp(min=0)[:, None])[:, 0] * (b["hint"] >= 0)).mean()
+                mine = out.top() if b["old"].shape[1] == 4 else joint[:, : b["old"].shape[1]]
+                loss = loss - teach * ((b["old"].float().exp() * mine.clamp(min=-50)).sum(1) * b["calm"]).mean()  # 做不了的动作原来的概率是 0，截到 -50 只是免得 0 乘无穷
             opt.zero_grad()
             loss.backward()
             for p in still:
@@ -134,13 +174,13 @@ def update(net, opt, batch, cfg, actor_on=True, teach=0.0):
             norm = nn.utils.clip_grad_norm_(net.parameters(), cfg.max_grad)
             opt.step()
             with torch.no_grad():
-                logs.append(torch.stack([(ratio - 1 - log_ratio).mean(), ((ratio - 1).abs() > cfg.clip).float().mean(), entropy, critic, norm]))
-    kl, clipped, entropy, critic, norm = torch.stack(logs).mean(0).tolist()
+                logs.append(torch.stack([(ratio - 1 - log_ratio).mean(), ((ratio - 1).abs() > cfg.clip).float().mean(), entropy, critic, norm, apart, same]))
+    kl, clipped, entropy, critic, norm, apart, same = torch.stack(logs).mean(0).tolist()
     assert np.isfinite([kl, entropy, critic, norm]).all(), "损失或梯度出现非有限值"
-    total = lambda x: x if x.dim() == 1 else x @ net.far.worth
+    total = lambda x: x if x.dim() == 1 else (x * batch["worth"]).sum(1) if "worth" in batch else x @ net.far.worth
     ret, value = total(batch["ret"]), total(batch["value"])
     fit = 1 - (ret - value).var() / ret.var().clamp(min=1e-8)
-    return {"kl": kl, "clipped": clipped, "entropy": entropy, "critic": critic, "grad": norm, "explained": fit.item()}
+    return {"kl": kl, "clipped": clipped, "entropy": entropy, "critic": critic, "grad": norm, "explained": fit.item()} | ({"apart": apart, "same": same} if follow else {})
 
 
 def clock():

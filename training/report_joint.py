@@ -1,6 +1,6 @@
 """出牌和商店联合训练的统计报告，一个网页文件：python -m training.report_joint
 
-只读存好的结果（confirm_joint、evidence、各次训练的目录），几秒写出 data/training/joint_report.html。
+只读存好的结果（confirm_joint、evidence、各次训练的目录），几秒写出 data/training/reports/ 里的第 3 份。
 """
 
 import json
@@ -9,6 +9,7 @@ from collections import Counter
 
 import numpy as np
 
+from . import reports
 from .ante_two import DATA
 from .charts import columns, dots, figure, fold, legend, lines, page, table, tiles
 from .confirm import interval
@@ -171,8 +172,7 @@ def main():
     from .report_text import body  # 正文单独放，这里只管数据和图
 
     text = page("出牌和商店联合训练：统计报告", body(Data()))
-    (DATA / "joint_report.html").write_text(text)
-    print(f"写好 {DATA / 'joint_report.html'}（{len(text) / 1e3:.0f} KB）")
+    print(f"写好 {reports.save('joint', text)}（{len(text) / 1e3:.0f} KB）")
 
 
 if __name__ == "__main__":

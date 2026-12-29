@@ -28,10 +28,12 @@ ARMS = {"2.5 万": "", "5 万": "-warm50k"}
 REPLAYED = 4096  # 逐步重放并统计打法的局数，取清单开头
 
 
-def interval(x):
-    """各初始化的平均值和 95% t 区间。"""
+def interval(x, noise=None):
+    """各初始化的平均值和 95% t 区间。noise 是每个数自己的标准误，也就是全凭牌局的运气会差多少：几次训练的数碰巧挨得很近时，t 区间会比运气还窄，所以两种误差取宽的。"""
     x = np.asarray(x, float)
     half = student.ppf(0.975, len(x) - 1) * x.std(ddof=1) / len(x) ** 0.5
+    if noise is not None:
+        half = max(half, 1.96 * np.square(noise).sum() ** 0.5 / len(x))
     return x.mean(), x.mean() - half, x.mean() + half
 
 

@@ -86,8 +86,7 @@ def load(run, part, side, games=None):
 
 def feed(x, i):
     b = type(x)(*(f[i].to(DEVICE, non_blocking=True) for f in x))
-    b = type(x)(*(f.float() if f.is_floating_point() else f for f in b))  # 存的时候有几项是半精度
-    return b.open() if isinstance(b, Packed) else b
+    return type(x)(*(f.float() if f.is_floating_point() else f for f in b))  # 存的时候有几项是半精度
 
 
 @torch.no_grad()

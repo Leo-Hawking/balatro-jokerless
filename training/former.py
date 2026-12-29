@@ -10,9 +10,10 @@ base 是练好的集合网络。给了它，输出就是“旧网络的打分 + 
 import torch
 from torch import nn
 
-from .encoding import ANTE_COLS, CARDS, DEVICE, N_DECK, N_HAND, PAD, SUBS, USE_F, Features
-from .models import BLOCKED, CAND_F, CARD_F, GLOBAL_F, Foresight, Output, PlayNet
+from .encoding import ANTE_COLS, CARDS, DEVICE, GRID, N_DECK, PAD, USE_F, Features, width
+from .models import BLOCKED, CAND_F, CARD_F, GLOBAL_F, PLAN_COLS, Foresight, Output, PlayNet
 from .shopnet import ANTE_COLS as SHOP_ANTE_COLS
+from .shopnet import PLAN_COLS as SHOP_PLAN_COLS
 from .shopnet import GLOB_F, ITEM_F, N_CHOICES, Choice, ShopNet, Visit
 
 N_SPARE = 4  # 空白词元，留给网络自己记“整副牌是什么样”
@@ -82,8 +83,7 @@ def value_only(net, name):
 
 def start_from(net, base):
     """有 base 时，几个打分头的最后一层从 0 开始。"""
-    for name in net.LAST:
-        last = net.get_submodule(name)
+    for last in [*map(net.get_submodule, net.LAST), *([net.far.hope] if net.far.hope else [])]:
         with torch.no_grad():
             last.weight.mul_(0.0 if base else 0.01)
             last.bias.zero_()
@@ -95,7 +95,7 @@ class PlayFormer(nn.Module):
     LAST = ("sub", "kind.2", "use.2", "far.net.2")
     ACTOR = ("taken.", "kept.", "around.", "feat.", "action_type", "mid.", "sub.", "kind.", "use.")  # 只影响选动作的部分
 
-    def __init__(self, d=128, goal=8, layers=3, base=None, full=False):
+    def __init__(self, d=128, goal=8, layers=3, base=None, full=False, plans=False):
         super().__init__()
         self.d, c = d, d // 2
         self.base = base
@@ -104,19 +104,20 @@ class PlayFormer(nn.Module):
         self.action_type = nn.Parameter(torch.randn(2, 1, c) / c**0.5)
         self.mid, self.sub = nn.Linear(c, c), nn.Linear(c, 1)
         self.kind, self.use = mlp(2 * d + 3 * c, d, 1), mlp(3 * d, d, 1)
-        self.far = Foresight(2 * d + 4 * c, d, goal)
+        self.far = Foresight(2 * d + 4 * c, d, goal, plans)
         start_from(self, base)
 
     @half()
     def fixes(self, x):
         """各种打分要在旧网络上改多少：选哪几张、出还是弃、用不用塔罗牌、过每个底注的机会。"""
-        hand, unseen, gone = x.cards.split([N_HAND, N_DECK, N_DECK], 1)
-        ours = self.core.card(CARDS[hand]) + self.core.zone[0]
+        w = width(x.cards)
+        SUBS, (hand, unseen, gone) = GRID[w].subs, x.cards.split([w, N_DECK, N_DECK], 1)
+        ours = self.core.card(x.hand) + self.core.zone[0]
         things = torch.cat([self.state(x.glob)[:, None], ours, self.tarot(x.use)], 1)
         there = torch.cat([hand.new_ones(len(hand), 1) > 0, hand < PAD, x.can_use], 1)
         # 没见过的从左排，弃掉的从右排。两样加起来不超过整副牌的张数，不会撞上
         seen, whole = self.core(things, there, torch.where(unseen < PAD, unseen, gone.flip(1)), unseen == PAD)
-        z, ours, tarots = torch.cat([seen[:, 0], whole], 1), seen[:, 1 : 1 + N_HAND] * there[:, 1 : 1 + N_HAND, None], seen[:, 1 + N_HAND :]
+        z, ours, tarots = torch.cat([seen[:, 0], whole], 1), seen[:, 1 : 1 + w] * there[:, 1 : 1 + w, None], seen[:, 1 + w :]
 
         sets = SUBS @ self.taken(ours) + (1 - SUBS) @ self.kept(ours) + self.around(z)[:, None]
         h = torch.relu(self.mid(torch.relu(sets[:, None] + self.feat(x.cand.float()) + self.action_type)))
@@ -125,16 +126,17 @@ class PlayFormer(nn.Module):
         mean, peak = (h * weight).sum(2) / weight.sum(2).clamp(min=1), (h * weight).amax(2)
         kinds = self.kind(torch.cat([z[:, None].expand(-1, 2, -1), mean, peak, self.action_type[:, 0].expand(len(z), -1, -1)], -1))[..., 0]
         use = self.use(torch.cat([z[:, None].expand(-1, tarots.shape[1], -1), tarots], -1))[..., 0]
-        return self.sub(h)[..., 0], kinds, use, self.far.net(torch.cat([z, mean.flatten(1), peak.flatten(1)], 1))
+        return self.sub(h)[..., 0], kinds, use, self.far.logits(torch.cat([z, mean.flatten(1), peak.flatten(1)], 1))
 
-    def forward(self, x: Features) -> Output:
-        sub, kinds, use, far = (f.float() for f in self.fixes(x))
+    def forward(self, x: Features, fixes=None) -> Output:
+        """fixes 是编译过的走法已经算好的修正，见 ppo.think。"""
+        sub, kinds, use, far = (f.float() for f in fixes or self.fixes(x))
         old = self.base(x) if self.base else None
         sub = (sub + (old.sub if old else 0)).masked_fill(~x.valid[:, None], BLOCKED).log_softmax(-1)
         kinds = torch.stack([kinds[:, 0], kinds[:, 1].masked_fill(~x.can_discard, BLOCKED)], 1) + (old.kind if old else 0)
         use = use.masked_fill(~x.can_use, BLOCKED) + (old.use if old else 0)
         kind, use = torch.cat([kinds, use], 1).log_softmax(-1).split([2, use.shape[1]], 1)
-        value, view = self.far.judge(far + (old.view.logit if old else 0), x.glob[:, ANTE_COLS])
+        value, view = self.far.judge(far + (old.view.raw if old else 0), x.glob[:, ANTE_COLS], x.glob[:, PLAN_COLS])
         return Output(kind, sub, value, use, view)
 
 
@@ -144,11 +146,11 @@ class ShopFormer(nn.Module):
     LAST = ("score.2", "far.net.2")
     ACTOR = ("score.",)
 
-    def __init__(self, d=128, goal=8, layers=3, base=None, full=False):
+    def __init__(self, d=128, goal=8, layers=3, base=None, full=False, plans=False):
         super().__init__()
         self.d, self.base = d, base
         self.core, self.state, self.item = Core(d, layers, full=full), mlp(GLOB_F, 2 * d, d), mlp(ITEM_F, d, d)
-        self.score, self.far = mlp(3 * d, d, 1), Foresight(2 * d, d, goal)
+        self.score, self.far = mlp(3 * d, d, 1), Foresight(2 * d, d, goal, plans)
         start_from(self, base)
 
     @half()
@@ -158,13 +160,13 @@ class ShopFormer(nn.Module):
         cards = x.cards.long()
         seen, whole = self.core(things, there, cards, torch.zeros_like(x.cards, dtype=torch.bool))
         z = torch.cat([seen[:, 0], whole], 1)
-        return self.score(torch.cat([seen[:, 1:], z[:, None].expand(-1, N_CHOICES, -1)], -1))[..., 0], self.far.net(z)
+        return self.score(torch.cat([seen[:, 1:], z[:, None].expand(-1, N_CHOICES, -1)], -1))[..., 0], self.far.logits(z)
 
-    def forward(self, x: Visit) -> Choice:
-        score, far = (f.float() for f in self.fixes(x))
+    def forward(self, x: Visit, fixes=None) -> Choice:
+        score, far = (f.float() for f in fixes or self.fixes(x))
         old = self.base(x) if self.base else None
         logp = (score + (old.logp if old else 0)).masked_fill(~x.valid, BLOCKED).log_softmax(-1)
-        return Choice(logp, *self.far.judge(far + (old.view.logit if old else 0), x.glob[:, SHOP_ANTE_COLS]))
+        return Choice(logp, *self.far.judge(far + (old.view.raw if old else 0), x.glob[:, SHOP_ANTE_COLS], x.glob[:, SHOP_PLAN_COLS]))
 
 
 FORMER = {PlayNet: PlayFormer, ShopNet: ShopFormer}
@@ -173,4 +175,4 @@ FORMER = {PlayNet: PlayFormer, ShopNet: ShopFormer}
 def shape(state):
     """存档里的 Transformer 多宽、几层、估几个底注、牌要不要互相看。"""
     layers = {name.split(".")[2] for name in state if name.startswith("core.layers.")}
-    return {"d": state["core.zone"].shape[1], "goal": len(state["far.worth"]), "layers": len(layers), "full": "core.layers.0.deck.weight" not in state}
+    return {"d": state["core.zone"].shape[1], "goal": len(state["far.worth"]), "layers": len(layers), "full": "core.layers.0.deck.weight" not in state, "plans": "far.hope.weight" in state}

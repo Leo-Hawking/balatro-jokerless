@@ -1,6 +1,6 @@
 """整局训练（目标第八底注）的统计报告，一个网页文件：python -m training.report_full
 
-只读存好的结果（confirm_full、full_evidence、whatif、farther、各次训练的目录），几秒写出 data/training/full_report.html。正文在 report_full_text.py。
+只读存好的结果（confirm_full、full_evidence、whatif、farther、各次训练的目录），几秒写出 data/training/reports/ 里的第 5 份。正文在 report_full_text.py。
 """
 
 import json
@@ -10,6 +10,7 @@ from collections import Counter
 import numpy as np
 from scipy.stats import t as student
 
+from . import reports
 from .ante_two import DATA
 from .charts import columns, dots, lines, page, table
 from .confirm import interval
@@ -190,8 +191,7 @@ def main():
     from .report_full_text import body  # 正文单独放，这里只管数据和图
 
     text = page("整局训练：统计报告", body(Data()))
-    (DATA / "full_report.html").write_text(text)
-    print(f"写好 {DATA / 'full_report.html'}（{len(text) / 1e3:.0f} KB）")
+    print(f"写好 {reports.save('full', text)}（{len(text) / 1e3:.0f} KB）")
 
 
 assert len(SLOTS) * len(ANTES) == 24  # 报告里按 24 个盲注来写

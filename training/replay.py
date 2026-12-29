@@ -18,11 +18,10 @@ from balatro_rl import Env
 from . import ROOT
 from .ante_two import snapshot
 from .baselines import chase, rule
-from .encoding import SLOTS
-from .evaluate import greedy
+from .evaluate import greedy, place
 from .models import PlayNet, revive
 from .report import card, table
-from .runner import BUILDS, PLANET_HAND, Game, b0, b1, entry_name, play_all
+from .runner import BUILDS, PLANET_HAND, Game, Stock, b0, b1, entry_name, play_all
 from .shopnet import ShopNet, shopping
 from .splits import DEV_PILOT
 
@@ -54,14 +53,14 @@ GHOST_NAME = {
 }  # fmt: skip
 
 
-def play(roots, choose, build=b0, task="ante", block=4096, shop=None, begin=None):
-    """打到任务结束。返回每局的完整动作记录和打过的盲注数。分块推进只为省内存。begin 是每局的开局状态，不给就是普通开局。"""
+def play(roots, choose, build=b0, task="ante", block=4096, shop=None, begin=None, stock=0):
+    """打到任务结束。返回每局的完整动作记录和打过的盲注数。分块推进只为省内存。begin 是每局的开局状态，不给就是普通开局。
+    stock 是商店开放到哪一档（见 goods），有商店网络、开放到优惠券以上时要给。"""
     logs, stage = [], np.zeros(len(roots), int)
     for start in range(0, len(roots), block):
-        games = [Game(Env(r, begin[start + j] if begin else None), None if shop else build) for j, r in enumerate(roots[start : start + block])]
+        games = [Game(Env(r, begin[start + j] if begin else None), None if shop else build, goods=stock) for j, r in enumerate(roots[start : start + block])]
         for i, before, _, _, cleared in play_all(games, choose, task, shop):
-            if cleared:
-                stage[start + i] = 3 * (before["ante"] - 1) + SLOTS[before["next_blind"]] + 1
+            stage[start + i] = place(before, cleared)
         logs += [g.log for g in games]
     return logs, stage
 
@@ -243,8 +242,9 @@ def policy(name):
 
 
 def goods(name):
-    """这次训练的商店开放到哪一档：0 只有星球，1 加塔罗牌，2 加标准包，3 加幻灵包。"""
-    return sum(snapshot(name)["config"].get(k, 0) for k in ("tarot", "standard", "spectral"))
+    """这次训练的商店开放到哪一档：0 只有星球，1 加塔罗牌，2 加标准包，3 加幻灵包，4 加优惠券，5 加跳盲，6 加拆包时用手里的牌。"""
+    c = snapshot(name)["config"]
+    return Stock(sum(c.get(k, 0) for k in ("tarot", "standard", "spectral", "voucher", "skip", "handy")), c.get("ban", ""))
 
 
 def store(name, raw=False):
@@ -268,7 +268,7 @@ def main():
     two = args.two or args.run.startswith(("A2-", "J-", "T-"))
     build = BUILDS[args.build or ("value" if two else "b0")]
     roots = [args.root] if args.root else DEV_PILOT
-    logs, stages = play(roots, policy(args.run), build, "ante8" if full else "ante2" if two else "ante", shop=None if args.build else store(args.run))
+    logs, stages = play(roots, policy(args.run), build, "ante8" if full else "ante2" if two else "ante", shop=None if args.build else store(args.run), stock=0 if args.build else goods(args.run))
     n = tally(roots, logs, stages)
     print(show(args.root, logs[0]) if args.root else "\n".join(describe(n)))
 

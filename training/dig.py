@@ -1,4 +1,4 @@
-"""两条手写规则，在显卡上成批算。策略自己学不会的招由它们来教，见 joint 的 --teach。
+"""三条手写规则，在显卡上成批算。策略自己学不会的招由它们来教，见 joint 的 --teach。
 
 一、找蓝封（advise）。蓝封要在过关时留在手里，才给一张“最后打出的牌型”的星球牌。它在手里要占一个位置，所以不能一开始就留，要等准备好最后一击：
 手里已经有一手主力牌型、打出去就能过关。这时候才做下面几件事，没准备好就完全照策略自己的意思打：
@@ -9,12 +9,16 @@
 
 二、抄强牌（copying）。叠了两种以上强化的牌、带蓝封的牌越多越值钱，手里有死神时：强牌进了手，马上拿死神去抄；还没进手，就先留着死神。
 策略自己会把死神留很久，可是强牌进了手也不用，最后有三分之二抄了别的牌。
+
+三、腾槽（clearing）。过关时留在手里的蓝封各给一张星球牌，槽位满了就白丢。它要打的这一手一定过关、留着的蓝封又比空槽多时，先用掉手里一张塔罗牌再出牌。
+没有训练，只这样改，遇上的局面多通关 5.3 ±1.8 个百分点（nextstep.make_room）。策略自己不做，是因为价值头觉得这一步只值 1.4。
 """
 
 import torch
 
-from .encoding import C, CARDS, DEVICE, H, HIDDEN, LEVELS, MARKS, MASKS, N_DECK, N_HAND, N_SUB, NUMS, SUBS, TAROTS, TRIMS, at_boss, const, masks_within, preview, rules, small_enough
-from .tarot import options
+from .encoding import C, CARDS, DEVICE, GRID, H, HIDDEN, LEVELS, MARKS, MASKS, N_DECK, N_HAND, N_SUB, NUMS, SLOTS, SUBS, TAROTS, TRIMS, at_boss, by_width, const, masks_within, preview, rows, rules, small_enough, width
+from .models import USUAL
+from .tarot import options, search
 
 LUCK = 0.1  # 平均能换来这么多张蓝封，才值得多打一手小牌。多打一手少赚 1 元；主力牌型升一级远比 3 元的卖价值钱，实测 0.1 比 0、0.2 都好（开局送 2 张蓝封）
 COSTLY = ("bl_hook", "bl_mouth", "bl_ox", "bl_tooth", "bl_fish")  # 这几个 Boss 下多打一手小牌会吃亏：随机弃牌、锁死牌型、没收钱、扣钱、补暗牌
@@ -38,13 +42,29 @@ def main_hands(raw):
 
 def sight(raw):
     """手牌的每一种选法：合不合法，打出去是什么牌型、多少分，是不是一定过关。"""
-    num = lambda name: raw.nums[:, NUMS.index(name)]
-    ok = masks_within(num("n_hand"), num("forced")) & small_enough(raw)
-    seen = preview(raw.cards[:, :N_HAND], num("n_hand"), rules(raw))
+    num, w = lambda name: raw.nums[:, NUMS.index(name)], width(raw.cards)
+    ok = masks_within(num("n_hand"), num("forced"), w) & small_enough(raw)
+    seen = preview(raw.cards[:, :w], num("n_hand"), rules(raw))
     return ok, seen, ok & (seen.sure >= (num("target") - num("chips"))[:, None])
 
 
-@torch.no_grad()
+def usual_only(f):
+    """手写规则只管手牌不超过 8 张的局面，更多的一律没有意见。"""
+
+    @torch.no_grad()
+    def run(raw, act, **ways):
+        if width(raw.cards) == N_HAND:
+            return f(raw, act, **ways)
+        out = torch.full((len(raw.cards),), -1, device=DEVICE)
+        for i, part in by_width(raw):
+            if width(part.cards) == N_HAND:
+                out[i] = f(part, act[i] if act.dim() == 1 else act[i, :USUAL], **ways)
+        return out
+
+    return run
+
+
+@usual_only
 def advise(raw, act, keep=True, seek=True, spend=True, luck=LUCK):
     """raw：一批出牌局面；act：策略自己最想做的动作（前 218 个是出牌，再 218 个是弃牌，后面是用塔罗牌）。
     返回规则想改成的动作，没有意见的是 -1。keep、seek、spend 见文件开头。"""
@@ -76,7 +96,7 @@ def advise(raw, act, keep=True, seek=True, spend=True, luck=LUCK):
     return torch.where((act < 2 * N_SUB) & wins.any(1) & (mine.sum(1) + unseen > 0) & (room > 0) & (new != act), new, -1)
 
 
-@torch.no_grad()
+@usual_only
 def copying(raw, joint, blue=True):
     """raw：一批出牌局面；joint：策略对每个动作的对数概率，最后两列是用掉槽位里的塔罗牌，抄哪张、变哪张另外由价值头挑。
     强牌是叠了两种以上强化的牌；blue 时带蓝封的也算，哪怕只有这一种。返回规则想改成的动作，没有意见的是 -1。"""
@@ -89,3 +109,29 @@ def copying(raw, joint, blue=True):
     wait = torch.cat([joint[:, : 2 * N_SUB], last.masked_fill(death, float("-inf"))], 1).argmax(1)
     new = torch.where(here, use, wait)
     return torch.where(death.any(1) & strong.any(1) & (new != act), new, -1)
+
+
+def striking(raw, out, size=128):
+    """策略 out 真要做的是打出一手一定过关的牌，手里又有能用在牌上的塔罗牌。这种局面里才谈得上要不要先用掉一张。
+    返回是不是这种局面，和打完以后手里还留着几张蓝封（失效的不算）。手牌几张都管：买了加手牌上限的优惠券以后，蓝封最容易放不下。"""
+    kind, sub = out.greedy()
+    on, kept = torch.zeros(len(kind), dtype=torch.bool, device=DEVICE), torch.zeros(len(kind), device=DEVICE)
+    for i in ((kind == 0) & (out.use > -1e8).any(1)).nonzero()[:, 0].split(size):
+        for j, part in by_width(rows(raw, i)):
+            at, w = i if j is None else i[j], width(part.cards)
+            blue, did = C["blue"][part.cards[:, :w]], sub[at][:, None]
+            on[at] = sight(part)[2].gather(1, did)[:, 0]
+            kept[at] = blue.sum(1) - (blue @ GRID[w].subs.T).gather(1, did)[:, 0]
+    return on, kept
+
+
+def clearing(raw, out, net):
+    """腾槽：raw 是一批出牌局面，out 是策略 net 的输出。先用哪一张，由 net 的价值头挑涨得最多的，和它平时在战斗里挑目标一样。
+    不管的：第 8 底注的 Boss（打过就通关，星球没有用）、钩子（出牌后随机弃两张，蓝封留不住）、手里有暗牌。
+    返回规则想改成的动作（没有意见的是 -1），和同样是正要过关、槽里也有塔罗牌、可是不用腾槽的局面。"""
+    num, (on, kept) = lambda name: raw.nums[:, NUMS.index(name)], striking(raw, out)
+    over = (num("ante") == 8) & (num("slot") == SLOTS["Boss"]) | at_boss(raw, "bl_hook") | (raw.cards[:, : width(raw.cards)] == HIDDEN).any(1)
+    hint, i = torch.full((len(on),), -1, device=DEVICE), (on & (kept > num("room")) & ~over).nonzero()[:, 0]
+    if len(i):
+        hint[i] = 2 * N_SUB + search(net, rows(raw, i), options(raw)[i])[1].masked_fill(out.use[i] < -1e8, float("-inf")).argmax(1)
+    return hint, on & (hint < 0)

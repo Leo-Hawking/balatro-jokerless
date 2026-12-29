@@ -20,10 +20,10 @@ from training import watch  # noqa: E402
 
 from training.crew import Crew, Squad, begin, contest, drive, tour  # noqa: E402
 from training.decks import altered  # noqa: E402
-from training.encoding import DEVICE, N_SUB, encode  # noqa: E402
-from training.evaluate import aimed, greedy, run  # noqa: E402
+from training.encoding import DEVICE, PICKS, encode  # noqa: E402
+from training.evaluate import aimed, greedy, place, run  # noqa: E402
 from training.joint import Config, Track, credit, launcher, roll_on, rollout  # noqa: E402
-from training.models import PlayNet  # noqa: E402
+from training.models import PlayNet, what  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.replay import play as play_out  # noqa: E402
 from training.runner import Game  # noqa: E402
@@ -64,8 +64,8 @@ def one_by_one(play, shop, games, plays, visits):
             raw = encode([games[i].obs for i in hands])
             x = pack(raw)
             act = plays.add(x, decide(x, play), hands, torch.ones(len(hands), device=DEVICE))
-            kind = torch.where(act < 2 * N_SUB, act // N_SUB, act - 2 * N_SUB + 2)
-            sub = aimed(play, raw, kind, act % N_SUB, HEAT)
+            kind, sub = what(act)
+            sub = aimed(play, raw, kind, sub, HEAT)
             for i, k, s in zip(hands, kind.tolist(), sub.tolist()):
                 before = games[i].obs
                 if games[i].play(f"ante{GOAL}", k, s)[2] and before["next_blind"] == "Boss":
@@ -81,7 +81,8 @@ def samples(track):
 
 
 @pytest.mark.parametrize("workers", [0, 3])
-def test_same_samples(nets, workers):
+def test_same_samples(nets, workers, monkeypatch):
+    monkeypatch.setattr(training.crew, "HOLD", 1)  # 每轮都交，抽样的次序才和一局一局算一样
     fresh = lambda: [Game(Env(*x), None) for x in STARTS]
     results = []
     for how in ("old", "new"):
@@ -107,7 +108,7 @@ def test_same_contest(nets, monkeypatch):
     roots = range(7_100, 7_140)
     a = run(roots, greedy(nets[0]), None, f"ante{GOAL}", shopping(nets[1], nets[0], GOODS))
     b = contest(*nets, Crew(GOODS, GOAL, 3), roots)
-    assert a.keys() == b.keys() and a["stage"].max() > 6 and a["shop"].any(0).sum() > 4
+    assert a.keys() | {"built"} == b.keys() and a["stage"].max() > 6 and a["shop"].any(0).sum() > 4
     assert all((a[k] == b[k]).all() for k in a)
 
 
@@ -210,6 +211,20 @@ def test_halfway_counts_earlier_antes():
     assert squad.results()[0]["stage"] == 3 * (game.obs["ante"] - 1) == 6
 
 
+@pytest.mark.parametrize("heat, end", [(0.0001, "won"), (0.03, "lost")])
+def test_a_first_move_that_ends_the_game_counts(heat, end):
+    """指定的第一步就打完整局：一手打过最后一个 Boss 的算通关，输了的算到那个盲注，不能都记成 0。"""
+    game = Game(Env(7_000, None, heat), lambda obs, env: [("leave_shop",)])
+    while game.obs:
+        before = game.obs
+        game.play(f"ante{GOAL}", 0, PICKS.index(0b11111))
+    assert game.env.observe()["phase"] == end
+    last = begin(((7_000, None, heat), game.log[:-1], 5, game.log[-1]))
+    assert last.obs is None
+    stage = Squad([last], GOODS, GOAL).results()[0]["stage"]
+    assert stage == place(before, end == "won") and (stage == 3 * GOAL if end == "won" else 0 < stage < 3 * GOAL)
+
+
 def test_errors_reach_the_main_process():
     with pytest.raises(RuntimeError, match="子进程出错"):
         Crew(GOODS, GOAL, 2).start([(1, {"deck": "不是牌组"})]).look()
@@ -234,8 +249,9 @@ def test_games_are_replaced_and_carried_over(nets):
     for u in range(2):
         torch.manual_seed(u)
         plays, visits = Track(100), Track(100)
-        ids, passed = roll_on(*nets, crew, plays, visits, HEAT, 24)
-        assert (passed >= 0).sum() == len(crew.over) >= 24 and (passed < 0).sum() <= 20 and len(crew.now.shops) + len(crew.now.hands) == 20
+        ids, passed, built = roll_on(*nets, crew, plays, visits, HEAT, 24)
+        assert (passed >= 0).sum() == len(crew.over) >= 24 and (passed < 0).sum() <= 20 and len(crew.now.shops) + len(crew.now.hands) <= 20
+        assert (built == np.where(passed < 0, -1, 0)).all()  # 没有指定改造打法
         for total, track in zip(seen, (plays, visits)):
             total.update(ids[np.concatenate(track.who)].tolist())
         results |= crew.over
@@ -264,7 +280,7 @@ def test_training_with_flow(tmp_path, nets, monkeypatch):
     start = {"net": nets[0].state_dict(), "shop": nets[1].state_dict(), "config": {}}
     monkeypatch.setattr(training.joint, "snapshot", lambda name: start)
     monkeypatch.setattr(training.joint.splits, "DEV_PILOT", range(7_200, 7_216))
-    monkeypatch.setattr(training.joint, "openings", lambda *how, real=training.joint.openings: [(start, 0.03) for start, _ in real(*how)])
+    monkeypatch.setattr(training.joint, "openings", lambda *how, real=training.joint.openings: [(start, 0.03, plan) for start, _, plan in real(*how)])
     cfg = Config(start="x", tarot=1, standard=1, spectral=1, goal=GOAL, practice=0, games=16, gift=8, flow=24, crew=2, updates=3, check=2, warm=1, dev="pilot", minibatch=64, shop_minibatch=64)
     training.joint.train(cfg, tmp_path)
     rows = [json.loads(x) for x in (tmp_path / "metrics.jsonl").read_text().splitlines()]

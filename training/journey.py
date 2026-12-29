@@ -13,7 +13,7 @@ import numpy as np
 from balatro_rl import ENHANCEMENTS, HANDS, SUITS, Env
 
 from .encoding import BOSS, SLOTS, TAROTS, H
-from .replay import GHOST_NAME, HAND, SLOT, TAROT_NAME, TRIM, boss_name, full_card, item_of, play, policy, store
+from .replay import GHOST_NAME, HAND, SLOT, TAROT_NAME, TRIM, boss_name, full_card, goods, item_of, play, policy, store
 from .report import table
 from .runner import PLANET_HAND
 from .study import BLINDS, GOODS, full_name
@@ -497,7 +497,7 @@ def main():
     parser.add_argument("--games", type=int, default=2048)
     args = parser.parse_args()
     roots = block(args.run, args.games)
-    logs, stage = play(roots, policy(args.run), None, "ante8", shop=store(args.run))
+    logs, stage = play(roots, policy(args.run), None, "ante8", shop=store(args.run), stock=goods(args.run))
     n, again = journey(roots, logs)
     assert (stage == again).all()
     print("\n\n".join("\n".join(x) for x in (overview(n, len(roots)), fights(n), ledger(n), supply(n), added(n), ghosts(n), copies(n), layers(n), raised(n), wealth(n), fortunes(n), tarots(n), bosses(n))))

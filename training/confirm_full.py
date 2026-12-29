@@ -56,6 +56,13 @@ def cleared(stage):
     return np.array([*p, sum(p)])
 
 
+def luck(p, n):
+    """cleared 的每个数自己的标准误：打 n 局，全凭牌局的运气会差多少。p 一行一次训练，前面是过各底注的比例，最后一列是平均过几个。"""
+    far = p[:, :-1]
+    spread = (far * (2 * np.arange(far.shape[1]) + 1)).sum(1) - p[:, -1] ** 2  # 过了几个底注的方差
+    return np.sqrt(np.concatenate([far * (1 - far), spread[:, None]], 1) / n)
+
+
 def gather(todo, *names, out=OUT):
     """每次训练一行：打过各底注的比例，和平均打过几个。names 里有两个名目时返回两者之差。"""
     x = [np.array([cleared(load(s, n, out)) for s in todo]) for n in names]

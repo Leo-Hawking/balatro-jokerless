@@ -1,6 +1,6 @@
 """塔罗牌训练的统计报告，一个网页文件：python -m training.report_tarot
 
-只读存好的结果（confirm_tarot、tarot_evidence、各次训练的目录），几秒写出 data/training/tarot_report.html。正文在 report_tarot_text.py。
+只读存好的结果（confirm_tarot、tarot_evidence、各次训练的目录），几秒写出 data/training/reports/ 里的第 4 份。正文在 report_tarot_text.py。
 """
 
 import json
@@ -9,6 +9,7 @@ from collections import Counter
 
 import numpy as np
 
+from . import reports
 from .ante_two import DATA
 from .charts import columns, dots, lines, page, table, twin
 from .confirm import interval
@@ -183,8 +184,7 @@ def main():
     from .report_tarot_text import body  # 正文单独放，这里只管数据和图
 
     text = page("加上塔罗牌：统计报告", body(Data()))
-    (DATA / "tarot_report.html").write_text(text)
-    print(f"写好 {DATA / 'tarot_report.html'}（{len(text) / 1e3:.0f} KB）")
+    print(f"写好 {reports.save('tarot', text)}（{len(text) / 1e3:.0f} KB）")
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env  # noqa:
 
 from training import full_evidence, joint, splits, study, whatif  # noqa: E402
 from training.baselines import chase  # noqa: E402
-from training.encoding import ANTE_COLS, BOSS, DEVICE, MASKS, N_HAND, N_SUB, NUMS, SLOTS, TAROTS, H, decks, encode, features, quick_features  # noqa: E402
+from training.encoding import ANTE_COLS, BOSS, DEVICE, MASKS, N_HAND, N_SUB, NUMS, PICKS, SLOTS, TAROTS, WIDE, H, decks, encode, features, quick_features  # noqa: E402
 from training.joint import Config, Deep, Track, credit, rollout, scales, train  # noqa: E402
 from training.journey import FORGED, INCOME, LEVELS, SORTS, bosses, equal_levels, fights, homes, journey, ledger, missed, overview, supply, tale, tarots, wealth  # noqa: E402
 from training.models import Foresight, PlayNet, adopt, revive, shape, widen  # noqa: E402
@@ -41,12 +41,14 @@ def steady(obs, rng=random, wild=0.0):
 
 @pytest.fixture(scope="module")
 def games():
-    """牌型等级很高的 60 局，一直打到底，每个底注都有局面。返回战斗中的观察。"""
+    """牌型等级很高的 60 局，一直打到底，每个底注都有局面。返回战斗中的观察。
+    手牌超过 8 张的不要：只要混进一个，整批都得按 12 格展开，两千个局面要 7 GB 显存。那种局面另外测，见 test_wide.py。"""
     rng, seen = random.Random(0), []
 
     live = [Game(Env(r, {"levels": {h: 25 + r % 3 * 15 for h in HANDS}})) for r in range(60)]
     for _, o, *_ in play_all(live, lambda obs: steady(obs, rng, 0.3), "ante8"):
-        seen.append(o)
+        if len(o["hand"]) <= N_HAND:
+            seen.append(o)
     assert {o["ante"] for o in seen} == set(range(1, 9))
     return seen
 
@@ -79,7 +81,7 @@ def test_cleared_antes_count_as_won():
     w = torch.tensor(worths("exp1.5", 8), device=DEVICE)
     head.worth.copy_(w)
     ante = torch.tensor([1, 3, 8], device=DEVICE)
-    value, view = head(torch.randn(3, 5, device=DEVICE), torch.eye(8, device=DEVICE)[ante - 1])
+    value, view = head(torch.randn(3, 5, device=DEVICE), torch.eye(8, device=DEVICE)[ante - 1], torch.zeros(3, 3, device=DEVICE))
     for i, a in enumerate(ante.tolist()):
         assert (view.chance[i, : a - 1] == 1).all() and (view.chance[i, a - 1 :] < 1).all()
         assert w[: a - 1].sum() < value[i] < 1
@@ -149,22 +151,24 @@ def at_boss_with(boss, start, n=20, **more):
     return out
 
 
-def test_serpent_keeps_the_hand_in_view():
-    """打巨蟒时每次固定补 3 张：允许的选法保证手牌不超过 8 张，补牌数也和引擎一致。"""
-    rng, moves = random.Random(2), 0
-    for game in at_boss_with("bl_serpent", {"levels": {h: 12 for h in HANDS}}, 50):
+def test_serpent_lets_the_hand_grow():
+    """打巨蟒时每次固定补 3 张，选得少手牌就越来越多：只有会超过 WIDE 张的选法不让选，补牌数也和引擎一致。"""
+    rng, moves, most = random.Random(2), 0, 0
+    for game in at_boss_with("bl_serpent", {"levels": {h: 12 for h in HANDS}, "vouchers": ["v_grabber", "v_wasteful"]}, 50):
         while game.obs and game.obs["next_blind"] == "Boss" and game.obs["ante"] == 1:
             o = game.obs
             x = features(encode([o]))
             allowed = x.valid[0].nonzero()[:, 0].tolist()
-            assert all(len(o["hand"]) - MASKS[s].bit_count() + 3 <= N_HAND for s in allowed)
-            weak = sorted(allowed, key=lambda s: x.score[0, s].item())[:20]  # 尽量打得久一点
+            legal = {a[1] for a in game.env.legal_actions() if a[0] == "play"}
+            assert {PICKS[s] for s in allowed} == {m for m in legal if len(o["hand"]) - m.bit_count() + 3 <= WIDE}
+            weak = sorted(allowed, key=lambda s: (PICKS[s].bit_count(), x.score[0, s].item()))[:6]  # 选得少、得分低的，手牌才会多起来，也打得久一点
             sub = rng.choice(weak)
-            game.play("ante8", int(o["discards_left"] > 0 and rng.random() < 0.6), sub)
+            game.play("ante8", int(o["discards_left"] > 0 and rng.random() < 0.8), sub)
             moves += 1
             if game.obs and game.obs["next_blind"] == "Boss":
-                assert len(game.obs["hand"]) == len(o["hand"]) - MASKS[sub].bit_count() + 3 <= N_HAND
-    assert moves > 40
+                assert len(game.obs["hand"]) == len(o["hand"]) - PICKS[sub].bit_count() + 3 <= WIDE
+                most = max(most, len(game.obs["hand"]))
+    assert moves > 40 and most == WIDE
 
 
 def test_ox_and_glass_columns_match_the_engine():
@@ -213,11 +217,11 @@ def test_compiled_code_agrees(games):
     net = PlayNet(goal=8).to(DEVICE)
     torch.nn.init.normal_(net.sub.weight, std=2.0)  # 让各个动作的概率拉开，误差才看得出来
     for n in (1, 1000, 1024, 1025, 2300):
-        part = type(raw)(raw.cards[:n], raw.nums[:n])
+        part = rows(raw, slice(n))
         for name, a, b in zip(features(part)._fields, features(part), quick_features(part)):
             assert a.shape == b.shape and torch.allclose(a.float(), b.float(), rtol=1e-5, atol=1e-6), name
         hand = part._replace(cards=part.cards[:, :N_HAND])
-        assert torch.allclose(_best(hand), _peak(*hand))
+        assert torch.allclose(_best(hand), _peak(hand.cards, hand.nums))
         with torch.no_grad():
             quick, slow = decide(pack(part), net), net(look(part))
         likely = slow.joint() > -20
@@ -231,7 +235,7 @@ def test_rollout_to_the_end_equals_replay():
     play_net, shop_net = PlayNet(goal=8).to(DEVICE), ShopNet(goal=8).to(DEVICE)
     for net in (play_net, shop_net):
         net.far.worth.copy_(worth)
-    roots, scale = splits.DIAGNOSTICS[:40], lambda i: 0.02 if i % 2 else 0.2
+    roots, scale = splits.DIAGNOSTICS[:40], lambda i: (0.02, 0.2, 0.5)[i % 3]
     games = [Game(Env(r, STRONG, scale(i)), None) for i, r in enumerate(roots)]
     plays, shops = Track(100), Track(100)
     passed = rollout(play_net, shop_net, games, plays, shops, True, 0.01, 8)
@@ -332,7 +336,7 @@ def test_bigger_networks_start_identical(games):
                 assert not w[: old.d, old.d : d].any() and w.grad[: old.d, old.d : d].any()
             assert all(heard[f"mix.{i}.{part}.weight"].grad.any() for i in range(layers) for part in ("out", "think.3"))
             again = revive(cls, net.state_dict())
-            assert shape(net.state_dict()) == {"d": d, "goal": 8, "layers": layers} and torch.equal(again(y).value, b.value)
+            assert shape(net.state_dict()) == {"d": d, "goal": 8, "layers": layers, "plans": False} and torch.equal(again(y).value, b.value)
 
 
 def test_journey_adds_up():

@@ -1,6 +1,6 @@
 """挑六局有代表性的普通开局，做成能播放的网页，看策略是怎么打的。
 
-    python -m training.watch T8-T882-s92-deck            # 约 4 分钟，写出 data/training/watch.html，用浏览器打开
+    python -m training.watch T8-T882-s92-deck            # 约 4 分钟，写出报告文件夹里的“六局回放”，用浏览器打开
 
 分层抽样：先打 4,096 个训练时没见过的开局，按输在第几底注分成五层，通关的单独一层，每层随机抽一局。抽签用固定的种子，抽到哪局算哪局。
 抽中的局从开局种子一步步重放。每一步都让两个网络重新看一遍当时的局面，记下它在几种选择之间怎么取舍、估计自己能过几个底注。
@@ -16,10 +16,10 @@ import numpy as np
 import torch
 from balatro_rl import HANDS, Env
 
-from . import ROOT
+from . import ROOT, reports
 from .ante_two import DATA
 from .crew import tour
-from .encoding import MASKS, N_HAND, NUMS, T, encode, preview, rules
+from .encoding import NUMS, PICKS, WIDE, T, encode, preview, rules, width
 from .evaluate import aimed
 from .probe import VOUCHERS
 from .replay import _ZH, GHOST_NAME, HAND, SLOT, TAROT_NAME, TRIM, boss_name, goods, network, store
@@ -85,7 +85,7 @@ class Book:
         return self.item(x) if isinstance(x, str) else self.card(x)
 
 
-picked = lambda mask: [i for i in range(N_HAND) if mask >> i & 1]
+picked = lambda mask: [i for i in range(WIDE) if mask >> i & 1]
 places = lambda aim: [] if aim is None else picked(aim) if isinstance(aim, int) else [int(i) for i in aim]  # 死神是 [改哪张, 照哪张抄]
 
 
@@ -97,7 +97,7 @@ def fight(net, obs, draws=True):
     out = decide(x, net)
     kind, sub = out.greedy()
     aim = aimed(net, raw, kind, sub).tolist()
-    top, inner, seen, held = out.top().exp().tolist(), out.sub.exp(), preview(raw.cards[:, :N_HAND], raw.nums[:, NUMS.index("n_hand")], rules(raw)), options(raw)
+    top, inner, seen, held = out.top().exp().tolist(), out.sub.exp(), preview(raw.cards[:, : width(raw.cards)], raw.nums[:, NUMS.index("n_hand")], rules(raw)), options(raw)
     want = {}  # 每种用得上的塔罗牌会用在哪，不管最后用不用
     for k in range(held.shape[1]):
         if len(on := x.can_use[:, k].nonzero()[:, 0]):
@@ -115,14 +115,14 @@ def fight(net, obs, draws=True):
                 order = [int(sub[i]), *(s for s in order if s != int(sub[i]))][:3]
             for n, (p, s) in enumerate(zip(inner[i, k, order].tolist(), order)):
                 if n == 0 or p >= 0.01 and n < 2 + (k == best):
-                    way = {"k": k, "p": round(p, 3), "sel": picked(MASKS[s])}
+                    way = {"k": k, "p": round(p, 3), "sel": picked(PICKS[s])}
                     if k == 0:
                         way |= {"hand": HAND[HANDS[int(seen.kind[i, s])]], "pts": round(float(seen.mean[i, s]))}
                     rest.append(way)
         for k in range(held.shape[1]):
             if (i, k) in want and (top[i][2 + k] >= 0.005 or best == 2 + k):
                 rest.append({"k": 2 + k, "p": 1.0, "item": list(T)[int(held[i, k])], "aim": places(AIMS[want[i, k]])})
-        did = ("discard" if best else "play", MASKS[int(sub[i])]) if best < 2 else ("use", list(T)[int(held[i, best - 2])], AIMS[aim[i]])
+        did = ("discard" if best else "play", PICKS[int(sub[i])]) if best < 2 else ("use", list(T)[int(held[i, best - 2])], AIMS[aim[i]])
         views.append(({"kinds": [round(p, 3) for p in top[i]], "ways": rest, "see": [round(p, 3) for p in out.view.chance[i].tolist()]}, did))
     return views
 
@@ -225,7 +225,7 @@ def main():
     parser.add_argument("run")
     parser.add_argument("--games", type=int, default=len(DEV), help="从几局里分层抽样")
     parser.add_argument("--seed", type=int, default=0, help="抽签的种子，换一个就换六局")
-    parser.add_argument("--out", default="watch.html")
+    parser.add_argument("--out", help="写到 data/training/ 下面的哪个文件，不写就换掉报告文件夹里的“六局回放”")
     args = parser.parse_args()
     play, shop, level, roots = network(args.run), store(args.run, raw=True), goods(args.run), DEV[: args.games]
     logs, stage = tour(play, shop, level, roots)
@@ -238,8 +238,9 @@ def main():
     mean = float((stage // 3).mean())
     data = {"run": args.run, "total": len(roots), "mean": round(mean, 2), "won": round(float((stage == 24).mean()), 4), "cards": [list(c) for c in book.cards], "items": book.items, "hands": list(HAND[h] for h in HANDS), "games": games}
     text = (ROOT / "training/watch.html").read_text().replace("/*DATA*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    (DATA / args.out).write_text(text)
-    print(f"写好 {DATA / args.out}（{len(text) / 1e6:.1f} MB）")
+    if args.out:
+        (DATA / args.out).write_text(text)
+    print(f"写好 {DATA / args.out if args.out else reports.save('watch', text)}（{len(text) / 1e6:.1f} MB）")
 
 
 if __name__ == "__main__":

@@ -15,10 +15,10 @@ from training import joint, splits  # noqa: E402
 from training.baselines import chase  # noqa: E402
 from training.decks import altered, of_rank, random_start  # noqa: E402
 from training.dig import COSTLY, DEATH, LUCK, advise, copying, sight  # noqa: E402
-from training.encoding import DEVICE, MASKS, N_SUB, Raw, encode  # noqa: E402
+from training.encoding import DEVICE, MASKS, N_HAND, N_SUB, Raw, encode, reshaped  # noqa: E402
 from training.gifts import holding  # noqa: E402
 from training.models import PlayNet  # noqa: E402
-from training.ppo import pick, update  # noqa: E402
+from training.ppo import pick, think, update  # noqa: E402
 from training.runner import Game, by_value, play_all  # noqa: E402
 from training.shopnet import ShopNet  # noqa: E402
 from training.tarot import options  # noqa: E402
@@ -170,7 +170,7 @@ def test_copying_waits_for_the_strong_card():
 
 def test_lesson_only_counts_when_asked():
     """带着教材但力度是 0 时，更新和没有教材时一模一样；有力度时，照规则做的概率变大，该照旧打的局面不受牵连。"""
-    torch.manual_seed(0)
+    torch.manual_seed(4)  # 没练过的网络各打各的，这一个留下足够多规则有建议的局面
     first = PlayNet(goal=8).to(DEVICE)
     shop, cfg = ShopNet(goal=8).to(DEVICE), joint.Config(goal=8, minibatch=128, epochs=1, tarot=1)
     plays, visits = joint.Track(2000), joint.Track(2000)
@@ -183,7 +183,7 @@ def test_lesson_only_counts_when_asked():
 
     def junk(net):
         """该照旧打的局面里，先出一手过不了关的小牌的概率。"""
-        joint_, raw = net(pick(batch, calm)["x"]).joint(), Raw(batch["x"].cards[calm].long(), batch["x"].nums[calm])
+        joint_, raw = think(pick(batch, calm)["x"], net).joint(), Raw(reshaped(batch["x"].cards[calm].long(), None, N_HAND)[0], batch["x"].nums[calm])
         return (joint_[:, :N_SUB].exp() * ~sight(raw)[2]).sum(1).mean().item()
 
     def learn(teach, text=text, rounds=1):
@@ -206,7 +206,7 @@ def test_lesson_only_counts_when_asked():
 
 def test_lesson_about_copying():
     """教死神的教材：强牌在手时叫它抄，强牌不在手时叫它别用；没有强牌、槽里却有死神的局面照旧打。"""
-    torch.manual_seed(0)
+    torch.manual_seed(1)
     net, shop = PlayNet(goal=8).to(DEVICE), ShopNet(goal=8).to(DEVICE)
     plays, visits = joint.Track(2000), joint.Track(2000)
     star = altered([("Spades", 5), ("Hearts", 9), ("Clubs", 3)], enhancement="m_steel", seal="Red")
@@ -221,20 +221,21 @@ def test_lesson_about_copying():
     net2, opt = PlayNet(goal=8).to(DEVICE), None
     net2.load_state_dict(net.state_dict())
     opt = torch.optim.Adam(net2.parameters(), 3e-3)
-    for _ in range(16):
+    for _ in range(32):  # 换三个起始网络量过：教 16 步只涨 1.3 到 1.6 倍，32 步涨 3.3 到 3.7 倍；不教，32 步都在 0.8 到 1.1 倍
         update(net2, opt, batch | text, joint.Config(goal=8, minibatch=128, epochs=1, tarot=1), True, 5.0)
-    chance = lambda n: n(pick(batch, use)["x"]).joint().gather(1, text["hint"][use][:, None]).exp().mean().item()
-    assert chance(net2) > min(0.5, 1.5 * chance(net))
+    chance = lambda n: think(pick(batch, use)["x"], n).joint().gather(1, text["hint"][use][:, None]).exp().mean().item()
+    assert chance(net2) > min(0.5, 2 * chance(net))
 
 
-def test_training_with_a_lesson(tmp_path, monkeypatch):
+@pytest.mark.parametrize("topic", ("blue", "room"))
+def test_training_with_a_lesson(tmp_path, monkeypatch, topic):
     """带着规则跑三次更新：力度逐次减小，记录里有建议的占比和照做的概率，跑完能写出总结。"""
     monkeypatch.setattr(joint, "DATA", tmp_path)
     monkeypatch.setattr(joint, "snapshot", lambda name: {"net": PlayNet().state_dict(), "shop": ShopNet().state_dict(), "config": {}})
     monkeypatch.setattr(splits, "DEV_PILOT", splits.DIAGNOSTICS[:8])
     monkeypatch.setattr(joint, "random_start", lambda rng, _: {**random_start(rng), "deck": BLUES["deck"], "levels": {"Pair": 40}})  # 没练过的策略也能走到商店，也打得出主力牌型
-    # 编号 4 的初始网络爱打对子，规则才有得改。有的编号一开始只爱打单张，一条建议也没有
-    cfg = joint.Config(start="T-x-s1-main", seed=4, updates=3, check=3, games=6, gift=12, practice=0, minibatch=64, shop_minibatch=64, tarot=1, standard=1, spectral=1, goal=8, curve="line2", dev="pilot", warm=1, teach=2, crew=2, flow=16)  # fmt: skip
+    # 编号 1 的初始网络爱打对子，规则才有得改。有的编号一开始只爱打单张，一条建议也没有
+    cfg = joint.Config(start="T-x-s1-main", seed=1, updates=3, check=3, games=6, gift=12, practice=0, minibatch=64, shop_minibatch=64, tarot=1, standard=1, spectral=1, goal=8, curve="line2", dev="pilot", warm=1, teach=2, topic=topic, crew=2, flow=16)  # fmt: skip
     out = tmp_path / cfg.name
     out.mkdir()
     try:
@@ -242,6 +243,6 @@ def test_training_with_a_lesson(tmp_path, monkeypatch):
     finally:
         torch.use_deterministic_algorithms(False)
     rows = [json.loads(x) for x in (out / "metrics.jsonl").read_text().splitlines()]
-    assert [r["teach"] for r in rows] == [0.0, 1.0, 0.5] and all(0 <= r["told"] < 1 and 0 <= r["stray"] < 1 for r in rows) and any(r["told"] > 0 and 0 <= r["follow"] <= 1 for r in rows)
+    assert [r["teach"] for r in rows] == [0.0, 1.0, 0.5] and all(0 <= r["told"] < 1 and 0 <= r["stray"] < 1 for r in rows) and (topic == "room" or any(r["told"] > 0 and 0 <= r["follow"] <= 1 for r in rows))
     joint.record(cfg, out)
     assert "幻灵包" in (out / "run.md").read_text()

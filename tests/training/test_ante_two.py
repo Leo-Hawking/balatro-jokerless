@@ -70,8 +70,7 @@ def test_preview_equals_engine_everywhere(boss_states):
     count = {"exact": 0, "random": 0}
     for (env, o), valid, can, *rows in zip(boss_states, f.valid.tolist(), f.can_discard.tolist(), p.mean.tolist(), p.sure.tolist(), p.kind.tolist()):
         mine = {(k, m) for m, ok in zip(MASKS, valid) if ok for k in ("play", "discard")[: 1 + can]}
-        fits = lambda m: o["blinds"][2] != "bl_serpent" or len(o["hand"]) - m.bit_count() + 3 <= N_HAND  # 打巨蟒时不许手牌超过 8 张，是我们自己少掉的打法
-        assert mine == {a for a in env.legal_actions() if a[0] in ("play", "discard") and fits(a[1])}
+        assert mine == {a for a in env.legal_actions() if a[0] in ("play", "discard")}
         hand, hook = o["hand"], o["blinds"][2] == "bl_hook"
         if None in hand:  # 暗牌可能正好是会加倍率的牌，玩家看不到，没法核对
             continue

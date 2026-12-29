@@ -12,14 +12,14 @@ from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env  # noqa:
 from training import splits  # noqa: E402
 from training.baselines import chase  # noqa: E402
 from training.confirm_tarot import GAMES, buyer, no_packs, saver  # noqa: E402
-from training.encoding import BOSS, DEVICE, HELD, MASKS, N_HAND, N_SUB, NUMS, SLOTS, T, TAROTS, encode, features  # noqa: E402
+from training.encoding import BOSS, DEVICE, HELD, MASKS, N_HAND, N_SUB, NUMS, SLOTS, T, TAROTS, encode, features, sense  # noqa: E402
 from training.evaluate import greedy, run  # noqa: E402
 from training.joint import Track, rollout  # noqa: E402
-from training.models import PlayNet, adopt  # noqa: E402
+from training.models import PlayNet, adopt, what  # noqa: E402
 from training.ppo import ratio_error  # noqa: E402
 from training.replay import SLOT, describe, play, show, tally  # noqa: E402
 from training.runner import PLANET_HAND, Game, play_all  # noqa: E402
-from training.shopnet import ARCANA, FRESH, N_HELD, OLD_GLOB_F, OLD_ITEM_F, PACKS, ShopNet, choices, shopping, visit  # noqa: E402
+from training.shopnet import ARCANA, FRESH, OLD_GLOB_F, OLD_ITEM_F, PACKS, SELL_AT, ShopNet, choices, shopping, visit  # noqa: E402
 from training.study import money, study  # noqa: E402
 from training.tarot import AIMED, AIMS, FREE, USELESS, aim_packs, allowed, apply, as_opening, look, options, rows, search, worth  # noqa: E402
 from training.tarot_evidence import timing as check_timing, ways  # noqa: E402
@@ -128,7 +128,7 @@ def test_old_policy_keeps_its_habits(held_states):
     torch.manual_seed(0)
     net = adopt(PlayNet().to(DEVICE), old_play(PlayNet().to(DEVICE)))
     raw = encode([o for _, o in held_states[:300]])
-    plain, full = net(features(raw)), net(look(raw))
+    plain, full = net(sense(raw)), net(look(raw))
     a, b = plain.joint(), full.joint()
     can = look(raw).can_use
     assert a.shape[1] == b.shape[1] == 2 * N_SUB + 2 and (a[:, 2 * N_SUB :].exp() == 0).all() and 0 < can.float().mean() < 1
@@ -236,8 +236,8 @@ def test_new_options_keep_old_odds(visits):
     p, q = net(x).logp, net(y).logp
     assert torch.allclose(p.masked_fill(new | ~x.valid, -1e9).log_softmax(1).exp(), q.exp(), atol=1e-6)
     assert torch.allclose(p.exp().sum(1), torch.ones(len(p), device=DEVICE), atol=1e-5)
-    sell = new.clone()
-    sell[:, :-N_HELD] = False
+    sell = torch.zeros_like(new)
+    sell[:, SELL_AT] = new[:, SELL_AT]
     assert p.exp()[new & ~sell].min() > 0.05 and p.exp()[sell].max() < 0.1
 
 
@@ -265,7 +265,7 @@ def test_rollout_equals_replay():
     assert won.tolist() == fights and 5 < won.sum() < len(roots)
     a, b = plays.batch(won, 0.95), shops.batch(won, 0.95)
     assert (len(a["act"]), len(b["act"])) == (count["play"], count["shop"])
-    assert int((a["act"] >= 2 * N_SUB).sum()) == used == sum(g.count["used"] for g in games) > 50
+    assert int((what(a["act"])[0] >= 2).sum()) == used == sum(g.count["used"] for g in games) > 50
     assert ratio_error(play_net, a, [len(w) for w in plays.who]) < 1e-5 and ratio_error(shop_net, b, [len(w) for w in shops.who]) < 1e-5
 
 
@@ -327,8 +327,9 @@ def test_ledgers_balance():
     """带塔罗牌的细账也对得上：进店的钱减花掉的、加翻倍和卖牌的等于离店的钱；拿到的塔罗牌等于用掉、卖掉、剩下的。"""
     torch.manual_seed(3)
     net, roots = PlayNet().to(DEVICE), splits.DIAGNOSTICS[:120]
-    shop_net = ShopNet().to(DEVICE)
-    torch.nn.init.normal_(shop_net.fresh[-1].weight, std=0.5)
+    shop_net = ShopNet()
+    torch.nn.init.normal_(shop_net.fresh[-1].weight, std=0.5)  # 在处理器上抽，有没有显卡都是同一个网络
+    shop_net = shop_net.to(DEVICE)
 
     def choose(obs):  # 手写规则打牌，隔三差五用掉塔罗牌
         kinds, subs = chase(obs)
@@ -413,7 +414,7 @@ def test_timing_check_uses_the_same_futures(held_states):
     torch.manual_seed(5)
     net, shop_net = PlayNet().to(DEVICE), ShopNet().to(DEVICE)
     torch.nn.init.normal_(shop_net.fresh[-1].weight, std=0.5)
-    start = {"levels": {h: 12 for h in HANDS}, "dollars": 15}
+    start = {"levels": {h: 9 for h in HANDS}, "dollars": 15}
     r = check_timing(net, shopping(shop_net, net, True), [Game(Env(x, start), None) for x in splits.DIAGNOSTICS[:30]], 30, 4)
     kept = [w for w, use in zip(r["won"], r["use"]) if not use]
     assert len(r["won"]) == 30 and len(kept) > 5 and all(own == wait for own, wait, _ in kept)

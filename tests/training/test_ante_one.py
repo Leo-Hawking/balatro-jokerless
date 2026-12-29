@@ -60,7 +60,7 @@ def parts(raw):
 
 
 def test_splits_do_not_overlap():
-    fixed = [splits.DIAGNOSTICS, splits.DEV_PILOT, splits.DEV, splits.CONFIRM, splits.PROBE, splits.CONFIRM2, splits.CONFIRM3, splits.CONFIRM4, splits.CONFIRM5, splits.CONFIRM6, splits.TEST, splits.ANCHOR_ROOTS, splits.ANCHOR_ROOTS2]
+    fixed = [splits.DIAGNOSTICS, splits.DEV_PILOT, splits.DEV, splits.CONFIRM, splits.PROBE, splits.CONFIRM2, splits.CONFIRM3, splits.CONFIRM4, splits.CONFIRM5, splits.CONFIRM6, splits.CONFIRM7, splits.CONFIRM8, splits.CONFIRM9, splits.TEST, splits.ANCHOR_ROOTS, splits.ANCHOR_ROOTS2]
     ends = sorted((r[0], r[-1]) for r in fixed)
     assert all(a[1] < b[0] for a, b in zip(ends, ends[1:]))
     assert ends[-1][1] < splits.train_root(0, 0) and splits.train_root(99, splits._BLOCK - 1) < splits.branch_seed(0, 0)

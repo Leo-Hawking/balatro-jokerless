@@ -10,11 +10,13 @@ from typing import NamedTuple
 import numpy as np
 import torch
 from balatro_rl import ENHANCEMENTS, SUITS
+from torch.utils._pytree import tree_map
 
 from .encoding import (
-    BOSS_KINDS, C, DEVICE, FAITHFUL, FIELDS, HELD, HIDDEN, N_HAND, N_USE, NUMS, PAD, SLOTS, T, TAROTS, USE_F,
-    Raw, compiled, const, encode, features, masks_within, one_hot, preview, quick_features, rules, small_enough, table,
+    BOSS_KINDS, C, DEVICE, FAITHFUL, FIELDS, GRID, HELD, HIDDEN, N_HAND, N_USE, NUMS, PAD, SLOTS, T, TAROTS, USE_F, WIDE,
+    Raw, by_width, compiled, const, dark_rows, encode, features, guessed, masks_within, one_hot, preview, quick_features, reshaped, rows, rules, sense, settled, small_enough, table, width,
 )  # fmt: skip
+from .models import together
 
 # ---------------------------------------------------------------- 每张塔罗牌做什么
 
@@ -42,13 +44,14 @@ FREE = [t for t in TAROTS if not EFFECT[t][3] and t not in USELESS]  # 不用选
 
 # ---------------------------------------------------------------- 目标的写法：选 1 到 3 张（92 种），或死神的“把第 i 张变成第 j 张”（56 种）
 
-_sets = [m for m in range(1, 1 << N_HAND) if m.bit_count() <= 3]
-_pairs = list(itertools.permutations(range(N_HAND), 2))
-AIMS = [*_sets, *_pairs]  # 直接就是引擎动作里的 targets
-N_AIMS = len(AIMS)
+AIMS, N_AIMS, _low = [], {}, 0  # AIMS 直接就是引擎动作里的 targets。先列 8 张手牌以内的，再列更多的，所以手牌有几格就只看前几个，个数在 N_AIMS
+for _w in GRID:
+    AIMS += [m for m in range(1, 1 << _w) if m.bit_count() <= 3 and m >> _low]
+    AIMS += [p for p in itertools.permutations(range(_w), 2) if max(p) >= _low]
+    N_AIMS[_w], _low = len(AIMS), _w
 _bits = [a if isinstance(a, int) else 1 << a[0] | 1 << a[1] for a in AIMS]
 BITS = const(_bits, torch.long)
-CHANGE = const([[(a if isinstance(a, int) else 1 << a[0]) >> i & 1 for i in range(N_HAND)] for a in AIMS])  # 会被改掉的牌
+CHANGE = const([[(a if isinstance(a, int) else 1 << a[0]) >> i & 1 for i in range(WIDE)] for a in AIMS])  # 会被改掉的牌
 SOURCE = const([0 if isinstance(a, int) else a[1] for a in AIMS], torch.long)  # 死神照着哪张抄
 COUNT = CHANGE.sum(1)
 CAN = const([[t in AIMED and isinstance(a, int) == (EFFECT[t][0] != "death") and (not isinstance(a, int) or EFFECT[t][2] <= a.bit_count() <= EFFECT[t][3]) for a in AIMS] for t in TAROTS], torch.bool)
@@ -79,7 +82,7 @@ _wild = np.unravel_index(np.arange(HIDDEN), [len(f) for f in FIELDS])[2] == 1 + 
 _WILD = const(np.append(_wild, [False, False]), torch.bool)
 _FACE = C["ranks"][:, 9:12].sum(1) > 0
 _AIMED = const([t in AIMED for t in TAROTS], torch.bool)
-_SPOT = torch.arange(N_HAND, device=DEVICE)
+_SPOT = torch.arange(WIDE, device=DEVICE)
 _num = lambda raw, name: raw.nums[:, NUMS.index(name)]
 
 
@@ -93,40 +96,49 @@ def _dead(card, raw):
 
 
 def apply(raw, tarot, aim, held=True) -> Raw:
-    """每一行用掉一张塔罗牌之后的局面。tarot 是 TAROTS 的下标，aim 是 AIMS 的下标。held：用的是槽位里的那张。"""
-    hand, nums = raw.cards[:, :N_HAND], raw.nums.clone()
+    """每一行用掉一张塔罗牌之后的局面。tarot 是 TAROTS 的下标，aim 是 AIMS 的下标。
+    held：用的是槽位里的那张；也可以一行写一个，是槽位里少掉哪一张（-1 是不少，比如包里的牌），愚者变成别的牌再用时，少掉的是愚者。"""
+    w = width(raw.cards)
+    hand, nums, spot = raw.cards[:, :w], raw.nums.clone(), _SPOT[:w]
     new = BECOMES[tarot[:, None], hand]
     new = new + _dead(new, raw).long()
     new = torch.where(tarot[:, None] == T["c_death"], hand.gather(1, SOURCE[aim][:, None]), new)
     new = torch.where(tarot[:, None] == T["c_hanged_man"], PAD, new)
-    hand = torch.where(CHANGE[aim] > 0, new, hand)
+    hand = torch.where(CHANGE[aim, :w] > 0, new, hand)
     order = (hand == PAD).long().argsort(dim=1, stable=True)  # 被摧毁的空位挪到最后
     # Cerulean Bell 强制选中的牌。死神用在右边的牌上时会先把两张换位，标记也跟着走（game.rs 的 death）
     forced, pair = _num(raw, "forced").long(), BITS[aim]
     left = pair & -pair
     swapped = (forced & ~pair) | left * ((forced & pair) > 0) | (pair ^ left) * (forced >> SOURCE[aim] & 1)
-    forced = (torch.where(tarot == T["c_death"], swapped, forced)[:, None] >> _SPOT & 1) * (hand != PAD)
+    forced = (torch.where(tarot == T["c_death"], swapped, forced)[:, None] >> spot & 1) * (hand != PAD)
     hand = hand.gather(1, order)
     nums[:, NUMS.index("n_hand")] = (hand != PAD).sum(1).float()
-    nums[:, NUMS.index("forced")] = (forced.gather(1, order) << _SPOT).sum(1).float()
-    if held:
+    nums[:, NUMS.index("forced")] = (forced.gather(1, order) << spot).sum(1).float()
+    if isinstance(held, torch.Tensor):
+        gone = held >= 0
+        nums[torch.arange(len(nums), device=DEVICE), HELD.start + held.clamp(min=0)] -= gone.float()
+        nums[:, NUMS.index("room")] += gone.float()
+    elif held:
         nums[torch.arange(len(nums), device=DEVICE), HELD.start + tarot] -= 1
         nums[:, NUMS.index("room")] += 1
-    return Raw(torch.cat([hand, raw.cards[:, N_HAND:]], 1), nums)
+    return Raw(torch.cat([hand, raw.cards[:, w:]], 1), nums, raw.maybe)
 
 
 def allowed(hand, tarot, forced):
     """hand：n × 8 的牌编号；tarot：n × k，-1 是没有；forced：必须选中的牌的掩码。返回 n × k × 目标 能不能用。
     比引擎少三类：选到暗牌的；把手牌摧毁光的；选了用完也不会变的牌（少选那张，效果一样）。"""
-    dark = ((hand == HIDDEN).long() << _SPOT).sum(1)
+    w = hand.shape[1]
+    some = slice(N_AIMS[w])
+    bits, change, source, count = BITS[some], CHANGE[some, :w], SOURCE[some], COUNT[some]
+    dark = ((hand == HIDDEN).long() << _SPOT[:w]).sum(1)
     n, forced, t = (hand != PAD).sum(1)[:, None], forced.long()[:, None], tarot.clamp(min=0)
-    fits = (BITS < (1 << n)) & ((BITS & dark[:, None]) == 0) & ((BITS & forced) == forced)
-    same = (BECOMES[t[..., None], hand[:, None]] // 2 == hand[:, None] // 2).float() @ CHANGE.T > 0  # 编号的最低位是“失效”
-    target = CHANGE.argmax(1)  # 死神只改一张
-    copied = (hand[:, target] // 2 == hand[:, SOURCE] // 2)[:, None]
+    fits = (bits < (1 << n)) & ((bits & dark[:, None]) == 0) & ((bits & forced) == forced)
+    same = (BECOMES[t[..., None], hand[:, None]] // 2 == hand[:, None] // 2).float() @ change.T > 0  # 编号的最低位是“失效”
+    target = change.argmax(1)  # 死神只改一张
+    copied = (hand[:, target] // 2 == hand[:, source] // 2)[:, None]
     death, gone = (tarot == T["c_death"])[..., None], (tarot == T["c_hanged_man"])[..., None]
     wasted = torch.where(death, copied, same & ~gone)
-    return CAN[t] & (tarot >= 0)[..., None] & fits[:, None] & ~wasted & (~gone | (COUNT < n)[:, None])
+    return CAN[t][..., some] & (tarot >= 0)[..., None] & fits[:, None] & ~wasted & (~gone | (count < n)[:, None])
 
 
 def options(raw):
@@ -136,31 +148,51 @@ def options(raw):
     return torch.where(held.gather(1, first), first, -1)
 
 
-def rows(raw, i):
-    return Raw(raw.cards[i], raw.nums[i])
-
-
 class Packed(NamedTuple):
-    """一批出牌局面加上塔罗牌的前景，一行约 1 KB。展开成网络输入要 45 KB，所以样本这样存，用到哪批才展开哪批。"""
+    """一批出牌局面加上塔罗牌的前景，一行约 2 KB。展开成网络输入要 50 KB，所以样本这样存，用到哪批才展开哪批。"""
 
     cards: torch.Tensor
     nums: torch.Tensor
     use: torch.Tensor  # 见 encoding.Features
     can_use: torch.Tensor
+    maybe: torch.Tensor | None = None
+
+    def raw(self):
+        return Raw(self.cards.long(), self.nums, self.maybe)
 
     def open(self, draws=True):
-        raw = Raw(self.cards.long(), self.nums)
-        return (quick_features(raw) if draws else features(raw, draws))._replace(use=self.use, can_use=self.can_use)
+        return (sense(self.raw()) if draws else features(self.raw(), draws))._replace(use=self.use, can_use=self.can_use)
+
+    def parts(self):
+        """按手牌张数拆开，见 encoding.by_width。"""
+        return [(i, self if i is None else Packed(x.cards, x.nums, self.use[i], self.can_use[i], x.maybe)) for i, x in by_width(self.raw())]
+
+    def wide(self):
+        """手牌一律写成 12 格，攒样本时好放在一起。"""
+        cards, maybe = reshaped(self.cards, self.maybe, WIDE)
+        return self._replace(cards=cards, maybe=maybe)
 
 
 def pack(raw):
     """手里有塔罗牌时，算出用掉每一种之后、这手牌一次最多能打多少分，和局面放在一起。"""
+    parts = by_width(raw)
+    if len(parts) == 1:
+        use, can = _prospects(parts[0][1])
+    else:
+        use, can = raw.nums.new_zeros(len(raw.cards), N_USE, USE_F), torch.zeros(len(raw.cards), N_USE, dtype=torch.bool, device=DEVICE)
+        for i, part in parts:
+            use[i], can[i] = _prospects(part)
+    return Packed(raw.cards.int(), raw.nums, use, can, raw.maybe)
+
+
+def _prospects(raw):
+    """用掉手里每种塔罗牌的前景（见 encoding.Features 的 use）和能不能用。这一批的手牌格数要一样。"""
     tarot = options(raw)
-    ok = allowed(raw.cards[:, :N_HAND], tarot, _num(raw, "forced"))
+    ok = allowed(raw.cards[:, : width(raw.cards)], tarot, _num(raw, "forced"))
     can = ok.any(-1)
     if not can.any():
-        return Packed(raw.cards.int(), raw.nums, raw.nums.new_zeros(*can.shape, USE_F), can)
-    small = Raw(raw.cards[:, :N_HAND], raw.nums)
+        return raw.nums.new_zeros(*can.shape, USE_F), can
+    small = Raw(raw.cards[:, : width(raw.cards)], raw.nums)
     row, slot, aim = ok.nonzero().unbind(1)
     best = _best(join(apply(rows(small, row), tarot[row, slot], aim), small))
     after = torch.zeros(2, *ok.shape, device=DEVICE)
@@ -169,8 +201,7 @@ def pack(raw):
     gap = (_num(raw, "target") - _num(raw, "chips"))[:, None].clamp(min=1)
     ratio = lambda s: (s / gap).clamp(max=1.5).expand_as(can)
     use = torch.stack([ratio(sure0), ratio(sure), (sure0 >= gap).expand_as(can).float(), (sure >= gap).float(), torch.log1p(mean) - torch.log1p(mean0)], -1)
-    use = torch.cat([one_hot(tarot.clamp(min=0), len(TAROTS)).float(), use], -1) * can[..., None]
-    return Packed(raw.cards.int(), raw.nums, use, can)
+    return torch.cat([one_hot(tarot.clamp(min=0), len(TAROTS)).float(), use], -1) * can[..., None], can
 
 
 def look(raw, draws=True):
@@ -178,13 +209,32 @@ def look(raw, draws=True):
     return pack(raw).open(draws)
 
 
-# 一次做完“展开、过网络”，采样和评估时用
-decide = compiled(lambda x, net: net(features(Raw(x.cards.long(), x.nums))._replace(use=x.use, can_use=x.can_use)))
+_decide = compiled(lambda x, net: net(features(Raw(x.cards.long(), x.nums))._replace(use=x.use, can_use=x.can_use)))
+_judge = compiled(lambda x, net: net(x))
+
+
+def decide(x, net):
+    """一次做完“展开、过网络”，采样和评估时用。手里有暗牌的那些局面另外算，见 encoding.guessed；手牌超过 8 张的也另外算，那种局面很少，不专门编译。"""
+    return together([(i, _narrow(part, net) if width(part.cards) == N_HAND else _slow(part, net)) for i, part in x.parts()])
+
+
+def _slow(x, net, size=128):
+    size = 24 if width(x.cards) > 12 else size  # 16 张时有 6,884 种选法，一次少算几个局面
+    outs = [net(type(x)(*(None if f is None else f[i : i + size] for f in x)).open()) for i in range(0, len(x.cards), size)]
+    return tree_map(lambda *xs: None if xs[0] is None else torch.cat(xs), *outs)
+
+
+def _narrow(x, net):
+    out, raw = _decide(x._replace(maybe=None), net), x.raw()
+    if not len(i := dark_rows(raw)):
+        return out
+    dark = _judge(guessed(rows(raw, i))._replace(use=x.use[i], can_use=x.can_use[i]), net)
+    return tree_map(lambda a, b: None if a is None else a.index_copy(0, i, b), out, dark)
 
 
 def join(a, b):
     """两批局面接成一批，免得分两次算。"""
-    return Raw(*(torch.cat(x) for x in zip(a, b)))
+    return Raw(torch.cat([a.cards, b.cards]), torch.cat([a.nums, b.nums]))
 
 
 def _split(raw, size):
@@ -193,7 +243,7 @@ def _split(raw, size):
 
 def _peak(cards, nums):
     raw = Raw(cards, nums)
-    seen, valid = preview(cards, _num(raw, "n_hand"), rules(raw)), masks_within(_num(raw, "n_hand"), _num(raw, "forced")) & small_enough(raw)
+    seen, valid = preview(cards, _num(raw, "n_hand"), rules(raw)), masks_within(_num(raw, "n_hand"), _num(raw, "forced"), width(cards)) & small_enough(raw)
     return torch.stack([torch.where(valid, s, 0.0).amax(1) for s in (seen.mean, seen.sure)])
 
 
@@ -203,29 +253,64 @@ _quick = torch.compile(_peak, dynamic=True, options=FAITHFUL) if DEVICE.type == 
 
 def _best(raw, size=4096):
     """一手牌一次最多能打多少分：期望的和保底的，2 × n。"""
-    return torch.cat([_quick(*r) for r in _split(raw, size)], 1)
+    if (w := width(raw.cards)) > N_HAND:
+        return torch.cat([_peak(r.cards, r.nums) for r in _split(raw, size // (8 if w <= 12 else 64))], 1)
+    return torch.cat([_quick(r.cards, r.nums) for r in _split(raw, size)], 1)
 
 
 _value = compiled(lambda raw, net: net(features(raw)).value)
 
 
 @torch.no_grad()
-def worth(net, raw, size=1 << 14):
-    """出牌网络觉得这些局面过关的机会。"""
-    return torch.cat([_value(r, net) for r in _split(raw, size)])
+def worth(net, raw, size=1 << 12):
+    """出牌网络觉得这些局面过关的机会。暗牌按居中的猜法算。一批 4,096 个：108 万参数的网络算 16,384 个，光一层中间结果就要 3.6 GB 显存。"""
+    room = lambda w: 512 if w <= 10 else 128 if w <= 12 else 24  # 编译过的一次最少算 256 行，分得太碎反而慢：9、10 张手牌往后看两步时，时间几乎全花在这里
+    wide = lambda x: [net(quick_features(r)).value for r in _split(settled(x), room(width(x.cards)))]
+    parts = [(i, torch.cat([_value(r, net) for r in _split(settled(x), size)] if width(x.cards) == N_HAND else wide(x))) for i, x in by_width(raw)]
+    return parts[0][1] if parts[0][0] is None else torch.cat([v for _, v in parts])[torch.cat([i for i, _ in parts]).argsort()]
+
+
+CHAIN = 8  # 往后看两步时，第一步只从估得最高的几处接着看。只选一张的塔罗牌正好全看到
+
+
+def _onward(net, raw, tarot, gain, held, pairs, size=2048):
+    """往后看两步：先用第 k 张，再接着用 pairs 里连得上的一张，两步一共涨多少写回第一步的目标上，比只用第一张高才写。
+    只看一步的话，“先贴玻璃”估出来是亏的：它看不到包里的死神还能照着抄。"""
+    i, k = (pairs.any(-1) & (gain > -1e8).any(-1)).nonzero().unbind(1)
+    if not len(i):
+        return gain
+    first, aim = gain[i, k].topk(min(CHAIN, gain.shape[-1]), -1)
+    m, j = (first > -1e8).nonzero().unbind(1)
+    i, k, aim, each, best = i[m], k[m], aim[m, j], isinstance(held, torch.Tensor), []
+    for r, q, a in zip(i.split(size), k.split(size), aim.split(size)):  # 几千个包一起拆的时候，一次全看下去显存放不下
+        mid = apply(rows(raw, r), tarot[r, q], a, held[r, q] if each else held)
+        then, more = search(net, mid, torch.where(pairs[r, q], tarot[r], -1), held=held[r] if each else held)
+        best.append(torch.where(then >= 0, more, 0.0).amax(1).clamp(min=0))
+    gain[i, k, aim] += torch.cat(best)
+    return gain
 
 
 @torch.no_grad()
-def search(net, raw, tarot, heat=0.0, held=True):
+def search(net, raw, tarot, heat=0.0, held=True, pairs=None):
     """往后看一步：给每个局面的每张塔罗牌（tarot，n × k，-1 是没有）挑目标。返回目标的下标和价值涨多少，没有合法目标的是 -1 和 0。
 
     heat 是训练时的随机程度：按 exp(价值 / heat) 抽，0 就是取最好的。0.01 的意思是，差 1 个百分点以内的目标都常会试到。
+    held 见 apply，每张牌不一样时写成 n × k。
+    pairs 是 n × k × k，先用第二维那张以后，还能不能接着用第三维那张。能的话往后看两步，见 _onward；不给就只看一步。
     """
-    ok = allowed(raw.cards[:, :N_HAND], tarot, _num(raw, "forced"))
+    parts, each = by_width(raw), isinstance(held, torch.Tensor)
+    if len(parts) > 1 or width(parts[0][1].cards) < width(raw.cards):  # 手牌格数不同的，分开挑
+        aim, gain = torch.full(tarot.shape, -1, device=DEVICE), torch.zeros(tarot.shape, device=DEVICE)
+        for i, part in parts:
+            aim[i], gain[i] = search(net, part, tarot[i], heat, held[i] if each else held, None if pairs is None else pairs[i])
+        return aim, gain
+    ok, raw = allowed(raw.cards[:, : width(raw.cards)], tarot, _num(raw, "forced")), settled(raw)
     row, k, aim = ok.nonzero().unbind(1)
     gain = torch.full(ok.shape, -1e9, device=DEVICE)
-    value = worth(net, join(apply(rows(raw, row), tarot[row, k], aim, held), raw))
+    value = worth(net, join(apply(rows(raw, row), tarot[row, k], aim, held[row, k] if each else held), raw))
     gain[row, k, aim] = value[: len(row)] - value[len(row) :][row]
+    if pairs is not None:
+        gain = _onward(net, raw, tarot, gain, held, pairs)
     noise = -torch.empty_like(gain).exponential_().log() * heat if heat else 0.0
     best = (gain + noise).argmax(-1)
     can = ok.any(-1)

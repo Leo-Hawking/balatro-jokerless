@@ -8,7 +8,7 @@ import re
 import numpy as np
 from balatro_rl import HANDS
 
-from . import anatomy, gifts, special
+from . import anatomy, gifts, reports, special
 from .charts import columns, figure, fold, legend, lines, table, tiles
 from .confirm_deck import NO_CARDS, NO_GHOST
 from .confirm_full import FULL, GAMES, REPLAYED, START
@@ -646,7 +646,7 @@ def replays(d):
     rows = [[f"第 {i} 局：{g['layer']}", pct(g["share"]), f"{g['end'][0]}，{g['end'][1]:,.0f} / {g['end'][2]:,.0f}", SEEN[g["root"]]] for i, g in enumerate(w["games"], 1)]
     return f"""
 <h2>六局回放，看什么</h2>
-<p>一步步播放在 <a href="watch.html">六局回放</a> 里（watch.html，和这份报告在同一个文件夹），也录成了六段视频，在 replays 文件夹。第 {d.seeds.index(seed) + 1} 次训练练完的策略打了 {w["total"]:,} 局（平均过 {w["mean"]:.2f} 个底注，通关 {one(w["won"])}），按输在哪里分成六层，每层随机抽一局，只抽了一次，没有换过。下面是我看完以后觉得值得留意的地方：</p>
+<p>一步步播放在 <a href="{reports.name("watch")}">六局回放</a> 里（和这份报告在同一个文件夹），也录成了六段视频，在 replays 文件夹。第 {d.seeds.index(seed) + 1} 次训练练完的策略打了 {w["total"]:,} 局（平均过 {w["mean"]:.2f} 个底注，通关 {one(w["won"])}），按输在哪里分成六层，每层随机抽一局，只抽了一次，没有换过。下面是我看完以后觉得值得留意的地方：</p>
 {table(["", "占全部", "最后一关，打到 / 目标分", "看点"], rows, text=True)}
 <p>第 246 步是这样量的：从那一步起，每种选法各往后打 {len(burnt):,} 次，没看到的牌重抽。拿火祭平均过 {burnt.mean():.2f} 个底注，给一张牌加蓝封是 {d.step["c_trance"].mean():.2f} 个，什么都不拿是 {d.step["skip_pack"].mean():.2f} 个，{claim(abs((burnt - d.step["skip_pack"]).mean()) < 2 * spread(burnt - d.step["skip_pack"]), "看不出差别")}。</p>
 {farthest(d)}"""

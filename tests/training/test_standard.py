@@ -22,7 +22,7 @@ from training.journey import GROUPS, RAISED, added, fate, fortunes, journey, led
 from training.models import PlayNet, adopt  # noqa: E402
 from training.replay import TRIM, full_card, play, show  # noqa: E402
 from training.runner import PLANET_HAND, Game, play_all  # noqa: E402
-from training.shopnet import AIM_COLS, FRESH, FULL_DECK, LATE_GLOB_F, MID_GLOB_F, MID_ITEM_F, N_PICKS, PRICE_COL, STANDARD, ShopNet, choices, shopping, visit  # noqa: E402
+from training.shopnet import AIM_COLS, FRESH, FULL_DECK, GHOST_GLOB_F, GHOST_ITEM_F, LATE_GLOB_F, MID_GLOB_F, MID_ITEM_F, N_PICKS, PRICE_COL, STANDARD, ShopNet, choices, shopping, visit  # noqa: E402
 
 BLUE, PURPLE, CASH = 52, 53, 54  # 候选特征里加标准包时加的三列
 
@@ -138,7 +138,7 @@ def test_cards_in_packs_are_described_fully(visits):
         suits = [sum(c[0] == s for c in plain) for s in SUITS]
         order = sorted(range(4), key=lambda i: (-suits[i], i))
         for card, row in zip(o["pack"], rows):
-            new, stone = row[MID_ITEM_F:], card[2] == "m_stone"
+            new, stone = row[MID_ITEM_F:GHOST_ITEM_F], card[2] == "m_stone"
             assert row[FRESH] == 1 and new[:2].tolist() == [0, 1]
             rank, enh, ed, seal, place, counts, aim = np.split(new[2:-1], np.cumsum([13, len(ENHANCEMENTS), len(EDITIONS), len(SEALS), 4, 2]))
             assert not aim.any()
@@ -165,7 +165,7 @@ def test_shop_sees_every_card(visits):
     some = [v for v in visits if v[1]["phase"] == "shop"][:200]
     slots, x = visit(None, [o for _, o in some], [e for e, _ in some], 2)
     named = aimed = 0
-    for (_, o), row, cards, item, glob in zip(some, slots, x.cards.tolist(), x.item, x.glob[:, LATE_GLOB_F:].tolist()):
+    for (_, o), row, cards, item, glob in zip(some, slots, x.cards.tolist(), x.item, x.glob[:, LATE_GLOB_F:GHOST_GLOB_F].tolist()):
         deck = o["unseen"]
         count = Counter(c[0] for c in deck if c[2] != "m_stone")
         order = sorted(SUITS, key=lambda s: (-count[s], SUITS.index(s)))

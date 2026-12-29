@@ -45,13 +45,19 @@ def greedy(net, draws=True, size=1024, soon=False, anywhere=False, rescue=False)
     return choose
 
 
-COUNTS = ("planet", "celestial", "reroll", "tarot", "arcana", "used", "sell", "standard", "spectral")  # 买明牌星球、开天体包、刷新、买塔罗牌、开塔罗包、盲注里用掉、卖掉、开标准包、开幻灵包
+COUNTS = ("planet", "celestial", "reroll", "tarot", "arcana", "used", "sell", "standard", "spectral", "buy_voucher", "sell_planet", "skip_blind", "reroll_boss")  # 买明牌星球、开天体包、刷新、买塔罗牌、开塔罗包、盲注里用掉、卖掉、开标准包、开幻灵包、买优惠券、卖星球牌、跳过盲注、重抽 Boss
 
 
-def run(roots, choose, build=b0, task="ante", shop=None):
+def place(before, cleared):
+    """打完这一手以后走到第几个盲注：before 是出手之前的局面，cleared 是这一手过了没有。"""
+    return max(0, 3 * (before["ante"] - 1) + SLOTS[before["next_blind"]] + bool(cleared))
+
+
+def run(roots, choose, build=b0, task="ante", shop=None, goods=0):
     """从默认开局连打到任务结束。stage 是打过的盲注数：0 首盲就输，3 是过了底注 1 的 Boss，6 是过了底注 2 的。
-    给了 shop（商店网络）就不用 build。shop 一栏是每局各几次，名目见 COUNTS。"""
-    games = [Game(Env(r), None if shop else build) for r in roots]
+    给了 shop（商店网络）就不用 build，goods 是商店开放到哪一档。shop 一栏是每局各几次，名目见 COUNTS。
+    象形文字会退一个底注，跳过的盲注也往后数，所以 stage 是最后走到第几个盲注，每出一手按现在的位置重新数。"""
+    games = [Game(Env(r), None if shop else build, goods=goods) for r in roots]
     boss = [np.array([g.obs["blinds"][2] for g in games]), np.full(len(games), "", "U16")]
     stage, plays, discards = np.zeros((3, len(games)), int)
     for i, before, kind, _, cleared in play_all(games, choose, task, shop):
@@ -59,8 +65,7 @@ def run(roots, choose, build=b0, task="ante", shop=None):
         plays[i] += kind == 0
         if before["ante"] == 2:
             boss[1][i] = before["blinds"][2]
-        if cleared:
-            stage[i] = 3 * (before["ante"] - 1) + SLOTS[before["next_blind"]] + 1
+        stage[i] = place(before, cleared)
     return {"root": np.array(roots), "boss": boss[0], "boss2": boss[1], "stage": stage, "plays": plays, "discards": discards,
             "shop": np.array([[g.count[k] for k in COUNTS] for g in games])}  # fmt: skip
 

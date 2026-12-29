@@ -7,7 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from balatro_rl import HANDS, Env
 
-from .encoding import MASKS, N_USE, T, table
+from .encoding import N_USE, PICKS, WIDE, T, table
 from .rewards import settle
 from .splits import branch_seed, train_root
 from .tarot import AIMED, AIMS
@@ -57,12 +57,47 @@ BUILDS = {"b0": b0, "b1": b1, "value": by_value}
 # ---------------------------------------------------------------- 一局
 
 
+class Stock(int):
+    """商店开放到哪一档（就是一个整数），另外记着哪几样不给买、不给拿、不给做：逗号分开的名字，比如 "c_saturn"、"reroll"，见 shopnet.called。"""
+
+    def __new__(cls, level, ban=""):
+        self = super().__new__(cls, level)
+        self.ban = frozenset(ban.split(",")) - {""}
+        return self
+
+
+VOUCHERS, SKIPS, HANDY = 4, 5, 6  # goods 到 4：优惠券、星球牌用掉还是卖掉、重抽 Boss 都由商店网络决定；到 5：每个小盲、大盲打还是跳也由它决定；
+# 到 6：拆塔罗包、幻灵包时，手里的消耗牌也能当场用掉，要选目标的用在发出来的牌上
+
+
+JUGGLE = next(t["config"]["h_size"] for t in table("tags") if t["key"] == "tag_juggle")  # 杂耍标签让下一个盲注多几张手牌
+
+
+def roomy(obs, more):
+    """手牌上限再加 more 张以后，最多会有几张手牌，网络看不看得下。攒着的杂耍标签到下一个盲注才生效，也要算上。"""
+    return obs["hand_size"] + more + JUGGLE * sum(k == "tag_juggle" for k, _ in obs["tags"]) <= WIDE
+
+
+def doors(obs, env, goods):
+    """选盲注时能做什么：打、跳过拿标签、花钱重抽 Boss。只能打的时候就一项。杂耍标签拿多了手牌会超过网络看得下的张数，那时才不让跳。"""
+    out = [("play_blind",)]
+    if goods >= SKIPS and obs["next_blind"] != "Boss":
+        double = sum(k == "tag_double" for k, _ in obs["tags"])  # 双倍标签会把下一个拿到的标签再抄一份
+        if obs["skip_tags"][("Small", "Big").index(obs["next_blind"])] != "tag_juggle" or roomy(obs, JUGGLE * (1 + double)):
+            out.append(("skip_blind",))
+    if goods >= VOUCHERS and obs["next_blind"] == "Boss" and {"v_directors_cut", "v_retcon"} & set(obs["vouchers"]) and ("reroll_boss",) in env.legal_actions():
+        out.append(("reroll_boss",))
+    return out
+
+
 class Game:
     """停在下一个出牌决策前；build=None 时也停在商店和拆包的决策前。obs 为 None 表示任务或整局已经结束。
-    槽位里的星球牌（女祭司、愚者给的）留着没有用处，拿到就用掉。skip(观察) 返回真就跳过这个盲注、拿标签，不给就从不跳。"""
+    槽位里的星球牌（女祭司、愚者、蓝封给的）拿到就用掉；goods 到 4 以后，在商店里先问商店网络用掉还是卖掉，离店时还剩的再自动用掉。
+    skip(观察) 返回真就跳过这个盲注、拿标签，不给就从不跳。plan 是这局指定的打法，写在每个观察里，见 plans.py。
+    until 不是 0 时，打过第 until 底注的 Boss、到了下一家店就停（由 crew.Squad 来停），那时的估价当作这一局的结果。"""
 
-    def __init__(self, env, build=b0, watch=None, skip=None):
-        self.env, self.build, self.watch, self.skip = env, build, watch, skip
+    def __init__(self, env, build=b0, watch=None, skip=None, goods=0, plan=0, until=0):
+        self.env, self.build, self.watch, self.skip, self.goods, self.plan, self.until = env, build, watch, skip, goods, plan, until
         self.log = []  # 从这个 env 的起点开始执行过的动作
         self.count = Counter()  # 商店里各做了几次什么，名目见 bookkeep
         self._advance()
@@ -78,6 +113,12 @@ class Game:
             kind = obs["shop_packs"][action[1]][0].split("_")[1]
         elif kind in ("buy_and_use", "buy_card"):
             kind = "planet" if obs["shop"][action[1]][0] in PLANET_HAND else "tarot"
+        elif kind == "buy_voucher":
+            self.count[obs["shop_vouchers"][action[1]][0]] += 1
+        elif kind == "sell" and obs["consumables"][action[1]][0] in PLANET_HAND:
+            kind = "sell_planet"
+        elif kind == "use" and obs["phase"].endswith("_pack"):
+            kind = "use_in_pack"
         self.count[kind] += 1
 
     def _advance(self):
@@ -87,13 +128,15 @@ class Game:
                 obs = None
                 break
             planet = next((i for i, (k, _) in enumerate(obs["consumables"]) if k in PLANET_HAND), None)
-            if planet is not None:
+            if planet is not None and not (self.goods >= VOUCHERS and obs["phase"] != "hand" and obs["phase"] != "blind_select"):
                 self._do(("use", planet, None))
             elif obs["phase"] == "hand":
                 break
             elif obs["phase"] == "blind_select":
                 if self.watch:
                     self.watch(self, obs)
+                if self.build is None and len(doors(obs, self.env, self.goods)) > 1:
+                    break
                 self._do(("skip_blind",) if self.skip and obs["next_blind"] != "Boss" and self.skip(obs) else ("play_blind",))
             elif self.build is None:
                 break
@@ -102,6 +145,8 @@ class Game:
                 for a in self.build(obs, self.env):
                     self.bookkeep(a)
                     self._do(a)
+        if obs and self.plan:
+            obs["plan"] = self.plan
         self.obs = obs
 
     def shop(self, action):
@@ -111,7 +156,7 @@ class Game:
         self._advance()
 
     def play(self, task, kind, sub):
-        """kind：0 出牌、1 弃牌，sub 是 MASKS 的下标；2、3 用掉手里第几种塔罗牌，sub 是 AIMS 的下标。
+        """kind：0 出牌、1 弃牌，sub 是 PICKS 的下标；2、3 用掉手里第几种塔罗牌，sub 是 AIMS 的下标。
         返回（奖励，任务是否结束，是否打过当前盲注）。"""
         if kind >= 2:
             held = [k for k, _ in self.obs["consumables"]]
@@ -120,7 +165,7 @@ class Game:
             self._do(("use", held.index(list(T)[key]), AIMS[sub]))
             self._advance()
             return 0.0, self.obs is None, False
-        events = self._do(("discard" if kind else "play", MASKS[sub]))
+        events = self._do(("discard" if kind else "play", PICKS[sub]))
         reward, over, cleared = settle(task, self.obs, events)
         if over:
             self.obs = None

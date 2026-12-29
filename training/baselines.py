@@ -5,19 +5,17 @@ from collections import Counter
 import torch
 from balatro_rl import SUITS
 
-from .encoding import MASKS, N_HAND, NUMS, SIZE, H, encode, preview, rules
+from .encoding import GRID, NUMS, PICKS, WIDE, H, encode, preview, rules, width
 
-_SIZE = SIZE.long()
-_MASK = torch.as_tensor(MASKS, device=SIZE.device)
-_INDEX = {m: i for i, m in enumerate(MASKS)}
+_INDEX = {m: i for i, m in enumerate(PICKS)}
 
 
 def best_play(raw):
-    """最高确定分的出法，同分多出牌，再同取最小掩码。返回 MASKS 下标、得分和牌型。"""
-    n_hand = raw.nums[:, NUMS.index("n_hand")]
-    seen = preview(raw.cards[:, :N_HAND], n_hand, rules(raw))
-    valid = _MASK < (1 << n_hand.long())[:, None]
-    key = (seen.sure.long() * 8 + _SIZE) * 256 + 255 - _MASK
+    """最高确定分的出法，同分多出牌，再同取最小掩码。返回 PICKS 下标、得分和牌型。"""
+    n_hand, grid = raw.nums[:, NUMS.index("n_hand")], GRID[width(raw.cards)]
+    seen = preview(raw.cards[:, : grid.width], n_hand, rules(raw))
+    valid = grid.masks < (1 << n_hand.long())[:, None]
+    key = (seen.sure.long() * 8 + grid.size.long() + 1 << WIDE) - 1 - grid.masks
     best = torch.where(valid, key, -1).argmax(1)
     return best, seen.sure.gather(1, best[:, None])[:, 0], seen.kind.gather(1, best[:, None])[:, 0]
 
@@ -66,7 +64,7 @@ def uniform(rng):
 
     def choose(obs):
         kinds = [rng.randrange(2) if o["discards_left"] else 0 for o in obs]
-        fits = [sum(m < 1 << len(o["hand"]) for m in MASKS) for o in obs]  # MASKS 升序，合法的排在前面
+        fits = [sum(m < 1 << len(o["hand"]) for m in PICKS) for o in obs]  # PICKS 升序，合法的排在前面
         return kinds, [rng.randrange(n) for n in fits]
 
     return choose

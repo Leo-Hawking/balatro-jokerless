@@ -15,7 +15,7 @@ from training.baselines import chase  # noqa: E402
 from training.bosses import beat, doors, fights, searched  # noqa: E402
 from training.encoding import BOSS_ANTE, DEVICE  # noqa: E402
 from training.evaluate import run  # noqa: E402
-from training.joint import BOSSES, Practice, Track, credit, rollout  # noqa: E402
+from training.joint import BOSSES, Config, Practice, Track, credit, rollout  # noqa: E402
 from training.models import PlayNet  # noqa: E402
 from training.ppo import ratio_error, update  # noqa: E402
 from training.probe import STRAIGHTS, ranked, reroll  # noqa: E402
@@ -43,6 +43,15 @@ def visits():
         pass
     assert len(seen) > 1500 and sum(o["phase"] == "planet_pack" for _, o in seen) > 50
     return seen
+
+
+def test_run_names():
+    """起点有训练种子的，名字里只留种子；起点是几份取平均的，写成哪一代、哪一份的平均，不同的父模型不会写进同一个文件夹。"""
+    name = lambda start, tag="next": Config(start=start, seed=161, tag=tag, goal=8, tarot=1).name
+    assert name("T8-T8112-s121-wide", "main") == "T8-T8121-s161-main"  # 和存下来的那些运行名一致
+    assert name("T8-T8121-mean-main") == "T8-T8121meanmain-s161-next"
+    assert name("T8-T8121meanmain-mean-next") == "T8-T8121meanmainmeannext-s161-next"
+    assert len({name(f"T8-T8121-mean-{tag}") for tag in ("main", "flush", "same")} | {name("T8-T8112-s121-wide")}) == 4
 
 
 def test_credit_by_hand():
@@ -112,7 +121,7 @@ def test_shop_network_input(visits):
     a, b = net(x), net(x._replace(item=x.item[:, order], valid=x.valid[:, order]))
     p, q = a.logp.exp()[:, order], b.logp.exp()
     assert torch.allclose(p, q, atol=1e-5) and torch.allclose(a.value, b.value, atol=1e-5)
-    assert (a.logp.exp()[~x.valid] == 0).all() and not x.valid[:, 8:].any()  # 后 8 个格子只有加了塔罗牌才用到
+    assert (a.logp.exp()[~x.valid] == 0).all() and not x.valid[:, 8:].any()  # 后面的格子只有加了塔罗牌、优惠券才用到
 
 
 def test_new_shop_path_equals_old():

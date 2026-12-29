@@ -1,6 +1,7 @@
 """公开观察 → 张量 → 每个候选动作的特征。只读 observe()，规则数值全部来自 tables/。
 
-看得懂：牌型升级、强化、版本、蜡封、暗牌、全部 Boss、槽位里的塔罗牌。槽位里有别的道具、一手超过 8 张时直接报错，不会悄悄算错。
+看得懂：牌型升级、强化、版本、蜡封、暗牌、全部 Boss、槽位里的塔罗牌。槽位里有别的道具、一手超过 16 张时直接报错，不会悄悄算错。
+平时一手最多 8 张。打巨蟒、有画笔或者跳过盲注拿到杂耍标签时会更多，这些局面单独分出来，用更大的选法表算（见 GRID、by_width）。
 第一底注训练时的输入（卡牌 20 列、全局 77 列、候选 46 列）排在最前面，含义不变，后来加的都接在后面，
 所以那时的策略补上全 0 的新列就能接着用（见 models.adopt）。
 """
@@ -17,6 +18,7 @@ from torch.nn.functional import one_hot
 from torch.utils._pytree import tree_map
 
 from . import ROOT
+from .plans import FULL
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 TABLES = ROOT / "tables"
@@ -32,7 +34,9 @@ def const(x, dtype=torch.float32):
 
 # ---------------------------------------------------------------- 牌
 
-N_HAND, N_DECK, N_LEVELS = 8, 68, len(HANDS)  # N_DECK 是整副牌最多几张，留了余量给标准包加进来的牌
+N_HAND, WIDE = 8, 16  # 平时一手最多几张；多的时候最多看几张
+N_DECK, N_LEVELS = 90, len(HANDS)  # N_DECK 是整副牌最多几张，留了余量给标准包加进来的牌
+N_GUESS = 12  # 手里有暗牌时，观察里给几种猜法（引擎 observe.rs 的 VERSIONS）
 CHIPS = [next(c["chips"] for c in table("cards") if c["rank"] == r) for r in range(2, 15)]
 
 # 观察里的一张牌 (花色, 点数, 强化, 版本, 蜡封, 本底注打出过, 失效) → 编号；暗牌和空位另给两个编号
@@ -58,6 +62,9 @@ RUNS = [[12, 0, 1, 2, 3]] + [list(range(low, low + 5)) for low in range(9)]  # �
 _even = lambda x: (x - np.mean(x)) / np.std(x)
 REACH = _even(np.bincount(np.ravel(RUNS)))  # 每个点数能凑进几种顺子（5 到 10 是 5 种，2、K、A 只有 2 种），平均是 0
 HIGH = _even(CHIPS)  # 每个点数的筹码，平均是 0
+
+
+DARK = 4 + 13 + 3 + len(ENHANCEMENTS) + len(EDITIONS) + len(SEALS)  # 牌面里“是暗牌”这一列
 
 
 def _card_tables():
@@ -94,10 +101,11 @@ def _card_tables():
     # 最后两组是“强化 × 这个点数好不好凑顺子”“强化 × 这个点数的筹码”。没有它们，网络分得清 8 和 2，也认得玻璃，却学不出玻璃贴在 8 上比贴在 2 上值钱得多
     where = [marks * (x[rank] * ~stone)[:, None] for x in (REACH, HIGH)]
     look = pad(np.concatenate([*plain, np.zeros((HIDDEN, 1)), *where], 1))
-    look[HIDDEN, sum(x.shape[1] for x in plain)] = 1  # 暗牌
+    look[HIDDEN, DARK] = 1  # 暗牌
     return {
         "look": look,  # 网络看到的牌面
         "fits": pad(np.where((wild & (dead == 0))[:, None], 1.0, suits)),  # 凑同花时算哪些花色
+        "any": pad(np.where(wild[:, None], 1.0, suits)),  # 算牌组改到几成时用：万能牌四种花色都算，失效的照算
         "ranks": pad(ranks), "rank": pad(rank * ~stone).long(), "stone": pad(stone * 1.0), "suit": pad(suit).long(),
         "chips": pad(chips), "times": pad(a, 1), "plus": pad(b), "sure_plus": pad(scale(0)[1]),
         "held": pad(np.where((dead == 0), of("h_x_mult", 1) ** twice, 1.0), 1),  # 留在手里的钢铁牌
@@ -113,13 +121,45 @@ MARKS = slice(4 + 13 + 3, 4 + 13 + 3 + len(ENHANCEMENTS))  # 牌面里“是哪�
 GLASS = MARKS.start + ENHANCEMENTS.index("m_glass")
 TRIMS = slice(MARKS.stop, MARKS.stop + len(EDITIONS) + len(SEALS))  # 是哪种版本、哪种蜡封的几列
 
-# 8 个位置里选 1 到 5 张，按掩码升序，共 218 种。出牌和弃牌共用这张表
-MASKS = [m for m in range(1, 256) if m.bit_count() <= 5]
-N_SUB = len(MASKS)
-_masks = const(MASKS, torch.long)
-SUBS = const([[m >> i & 1 for i in range(N_HAND)] for m in MASKS])
-SIZE = SUBS.sum(1)
-FIVE = SIZE == 5
+MARK_OF, TRIM_OF = CARDS[:, MARKS], CARDS[:, TRIMS]
+
+
+def progress(cards, plan):
+    """plans.built 的批量版：整副牌按指定的打法改到了几成，0 到 1，照常打是 0。cards 是整副牌的编号，暗牌和空位不算；plan 是 PLANS 的下标。"""
+    cards, plan = cards.long(), plan.long()
+    n = (cards < HIDDEN).sum(1).clamp(min=1).float()
+    top = lambda name, start, full: (C[name][cards].sum(1).amax(1) / n - start) / (full - start)
+    done = torch.stack([torch.zeros_like(n), top("any", 1 / 4, FULL["suit"]), top("ranks", 1 / 13, FULL["rank"]), (52 - n) / (52 - FULL["thin"])], 1)
+    return done.gather(1, plan[:, None])[:, 0].clamp(0, 1)
+
+
+class Grid(NamedTuple):
+    """手牌有 width 格时的全部选法：选 1 到 5 张，按掩码升序。出牌和弃牌共用。"""
+
+    width: int
+    n: int
+    masks: Tensor
+    subs: Tensor  # n × width，每种选法选了哪几张
+    size: Tensor
+    five: Tensor  # 是不是正好 5 张
+
+
+def _grid(width):
+    masks = [m for m in range(1, 1 << width) if m.bit_count() <= 5]
+    subs = const([[m >> i & 1 for i in range(width)] for m in masks])
+    return Grid(width, len(masks), const(masks, torch.long), subs, subs.sum(1), subs.sum(1) == 5)
+
+
+GRID = {w: _grid(w) for w in (N_HAND, 10, 12, 14, WIDE)}  # 218、637、1,585、3,472、6,884 种
+PICKS = GRID[WIDE].masks.tolist()  # 第几种选法 → 掩码。掩码升序，所以窄的表就是它的开头一段，编号通用
+N_SUB, SUBS, SIZE, FIVE = GRID[N_HAND].n, GRID[N_HAND].subs, GRID[N_HAND].size, GRID[N_HAND].five
+MASKS = PICKS[:N_SUB]
+
+
+def width(cards):
+    """这批局面的手牌有几格。cards 是 n × (手牌 + 没见过的 + 弃牌堆)，也可以只有手牌。"""
+    return cards.shape[1] - 2 * N_DECK if cards.shape[1] > WIDE else cards.shape[1]
+
 
 # ---------------------------------------------------------------- 牌型和 Boss
 
@@ -143,8 +183,9 @@ SLOTS = {"Small": 0, "Big": 1, "Boss": 2}
 class Raw(NamedTuple):
     """一批出牌局面的紧凑记录。"""
 
-    cards: Tensor  # n × (8 手牌 + 68 未见 + 68 弃牌堆)
-    nums: Tensor  # n × (NUMS + 各牌型等级 + 各牌型本盲还能不能得分 + 槽位里每种塔罗牌的张数)
+    cards: Tensor  # n × (手牌 + 没见过的 N_DECK 格 + 弃牌堆 N_DECK 格)。手牌平时 8 格，这一批里有更多的就是 12 格
+    nums: Tensor  # n × (NUMS + 各牌型等级 + 各牌型本盲还能不能得分 + 槽位里每种塔罗牌的张数 + 买下的优惠券 + 指定的打法)
+    maybe: Tensor | None = None  # n × N_GUESS × 手牌格数，每种猜法里手里第 1、2……张暗牌是什么，没有的填 -1。不给就当作完全不知道
 
 
 NUMS = (
@@ -156,35 +197,72 @@ OPEN = slice(LEVELS.stop, LEVELS.stop + N_LEVELS)
 TAROTS = [t["key"] for t in table("tarots")]
 T = {t: i for i, t in enumerate(TAROTS)}
 HELD = slice(OPEN.stop, OPEN.stop + len(TAROTS))
+TICKETS = [v["key"] for v in table("vouchers")]
+OWNED = slice(HELD.stop, HELD.stop + len(TICKETS))  # 已经买下的优惠券
+PLAN, N_PLANS = OWNED.stop, 4  # 这局指定的打法，见 plans.py，0 是照常打
+_PLANETS = {p["key"] for p in table("planets")}
 N_USE = 2  # 一次最多考虑手里的两种塔罗牌（槽位只有 2 个）
 USE_F = len(TAROTS) + 5
 
 
 def digits(obs):
-    """一批出牌局面 → Raw 的两项，numpy 数组。不碰显卡，子进程里也能用。"""
-    cards = np.full((len(obs), N_HAND + 2 * N_DECK), PAD, np.int32)
-    nums = np.empty((len(obs), HELD.stop), np.float32)
+    """一批出牌局面 → Raw 的三项，numpy 数组。不碰显卡，子进程里也能用。"""
+    w = N_HAND if max((len(o["hand"]) for o in obs), default=0) <= N_HAND else WIDE
+    cards, maybe = np.full((len(obs), w + 2 * N_DECK), PAD, np.int32), np.full((len(obs), N_GUESS, w), -1, np.int32)
+    nums = np.empty((len(obs), PLAN + 1), np.float32)
     for j, o in enumerate(obs):
         hand, unseen, gone = o["hand"], o["unseen"], o["discard"]
-        held = [k for k, _ in o["consumables"]]
-        if o["phase"] != "hand" or any(k not in T for k in held) or len(hand) > N_HAND or max(len(unseen), len(gone)) > N_DECK:
+        held = [k for k, _ in o["consumables"] if k not in _PLANETS]  # 星球牌只会在拆包时留在槽里，占个位置，开打前都会用掉
+        if o["phase"] != "hand" or any(k not in T for k in held) or len(hand) > w or max(len(unseen), len(gone)) > N_DECK:
             raise NotImplementedError(f"还不支持这种局面：{o['phase']}，道具 {o['consumables']}，手牌 {len(hand)}，牌库 {len(unseen)}")
         cards[j, : len(hand)] = [HIDDEN if c is None else CODE[c] for c in hand]
-        cards[j, N_HAND : N_HAND + len(unseen)] = [CODE[c] for c in unseen]
-        cards[j, N_HAND + N_DECK : N_HAND + N_DECK + len(gone)] = [CODE[c] for c in gone]
+        if o.get("maybe"):
+            maybe[j, :, : len(o["maybe"][0])] = [[CODE[c] for c in v] for v in o["maybe"]]
+        cards[j, w : w + len(unseen)] = [CODE[c] for c in unseen]
+        cards[j, w + N_DECK : w + N_DECK + len(gone)] = [CODE[c] for c in gone]
         locked, used = o["mouth_hand"], o["eye_used"]
         nums[j] = (
             o["chips"], o["target"], o["hands_left"], o["discards_left"], o["hand_size"], o["deck_count"],
             len(hand), SLOTS[o["next_blind"]], *BOSS[o["blinds"][2]],
             len(unseen), o["discard_hidden"], o["ante"], o["dollars"], sum(1 << i for i in o["forced"]), o["score_scale"], H[o["most_played"]],
-            o["consumable_slots"] - len(held),
-            *o["levels"].values(), *(locked in (None, h) and h not in used for h in HANDS), *map(held.count, TAROTS),
+            o["consumable_slots"] - len(o["consumables"]),
+            *o["levels"].values(), *(locked in (None, h) and h not in used for h in HANDS), *map(held.count, TAROTS), *(v in o["vouchers"] for v in TICKETS), o.get("plan", 0),
         )  # fmt: skip
-    return cards, nums
+    return cards, nums, maybe
 
 
-def upload(cards, nums) -> Raw:
-    return Raw(torch.from_numpy(cards).to(DEVICE).long(), torch.from_numpy(nums).to(DEVICE))
+def upload(cards, nums, maybe) -> Raw:
+    return Raw(torch.from_numpy(cards).to(DEVICE).long(), torch.from_numpy(nums).to(DEVICE), torch.from_numpy(maybe).to(DEVICE))
+
+
+def rows(raw, i):
+    return Raw(*(None if f is None else f[i] for f in raw))
+
+
+def reshaped(cards, maybe, w):
+    """把手牌改成 w 格（numpy 或者张量都行）：变窄时去掉的都是空格，变宽时补空格。"""
+    now = width(cards)
+    if now == w:
+        return cards, maybe
+    if now > w:
+        join = np.concatenate if isinstance(cards, np.ndarray) else torch.cat
+        return join([cards[:, :w], cards[:, now:]], 1), None if maybe is None else maybe[:, :, :w]
+    more = lambda x, at, fill: np.insert(x, [at] * (w - now), fill, -1) if isinstance(x, np.ndarray) else torch.cat([x[..., :at], x.new_full((*x.shape[:-1], w - now), fill), x[..., at:]], -1)
+    return more(cards, now, PAD), None if maybe is None else more(maybe, now, -1)
+
+
+def by_width(raw):
+    """按手牌张数分开，各用够用的最小一张选法表：[(第几行, 这些行)]。手牌都不超过 8 张时就是原样的一份，行号写 None。"""
+    if width(raw.cards) == N_HAND:
+        return [(None, raw)]
+    n, out, low = raw.nums[:, NUMS.index("n_hand")], [], 0
+    for w in GRID:
+        if len(i := ((n > low) & (n <= w) if low else n <= w).nonzero()[:, 0]):
+            some = rows(raw, i)
+            cards, maybe = reshaped(some.cards, some.maybe, w)
+            out.append((i, Raw(cards, some.nums, maybe)))
+        low = w
+    return out
 
 
 def encode(obs) -> Raw:
@@ -220,17 +298,18 @@ def rules(raw) -> Rule:
 
 
 class Preview(NamedTuple):
-    """每种出法，n × 218。选了暗牌时只算看得见的那部分。"""
+    """每种出法，n × 选法数（见 GRID，手牌 8 格时是 218）。选了暗牌时只算看得见的那部分。"""
 
     mean: Tensor  # 期望得分。只有幸运牌、The Hook 弃掉钢铁牌这两件事是随机的，其余时候就是确定得分
     sure: Tensor  # 至少能得多少
     kind: Tensor
     scoring: Tensor  # 计分牌张数
-    scores: Tensor  # n × 218 × 8，哪几张计分
+    scores: Tensor  # n × 选法数 × 手牌格数，哪几张计分
 
 
 def preview(hand, n_hand, rule) -> Preview:
     """失效的牌照样决定牌型，只是自己不加分。"""
+    w, n_sub, _, SUBS, _, FIVE = GRID[hand.shape[1]]
     of = lambda name: C[name][hand]
     rank, ranks, stone = of("rank"), of("ranks"), of("stone")
     counts = SUBS @ ranks  # 各点数选了几张
@@ -247,7 +326,7 @@ def preview(hand, n_hand, rule) -> Preview:
         kind[found] = H[name]
     need = NEED[kind][..., None]
     ranked = ranks.sum(-1)  # 石头牌、暗牌没有点数
-    same = counts.gather(2, rank[:, None].expand(-1, N_SUB, -1))  # 每张牌的点数在这手里有几张
+    same = counts.gather(2, rank[:, None].expand(-1, n_sub, -1))  # 每张牌的点数在这手里有几张
     height = ((rank + 1) * ranked)[:, None]
     top = (SUBS * height).amax(-1, keepdim=True)
     counted = torch.where(need == 1, height == top, (need == 0) | (same == need)) & (ranked[:, None] > 0)
@@ -258,13 +337,13 @@ def preview(hand, n_hand, rule) -> Preview:
     # 倍率从左到右一张张算。一手牌的出牌顺序就是整副手牌的顺序去掉没选的
     order = of("order").argsort(dim=1, descending=True, stable=True)
     by_turn = lambda x: x.gather(1, order).unbind(1)
-    turns = scoring.gather(2, order[:, None].expand(-1, N_SUB, -1)).unbind(2)
+    turns = scoring.gather(2, order[:, None].expand(-1, n_sub, -1)).unbind(2)
     for on, a, b, low in zip(turns, by_turn(of("times")), by_turn(of("plus")), by_turn(of("sure_plus"))):
         a = 1 + on * (a[:, None] - 1)
         mean, sure = a * mean + on * b[:, None], a * sure + on * low[:, None]
 
     # 留在手里的钢铁牌。The Hook 先随机弃掉 2 张：期望是对所有弃法取平均，保底按一张不剩算
-    spot = torch.arange(N_HAND, device=DEVICE)
+    spot = torch.arange(w, device=DEVICE)
     stay = (1 - SUBS) * (spot < n_hand[:, None])[:, None]
     held = 1 + stay * (of("held")[:, None] - 1)
     steel, m = held.prod(-1), stay.sum(-1)
@@ -282,7 +361,7 @@ def preview(hand, n_hand, rule) -> Preview:
 # ---------------------------------------------------------------- 补牌概率（training-plan 04a）
 
 
-def _draw_table(n=N_DECK, draws=N_HAND, need=5):
+def _draw_table(n=N_DECK, draws=WIDE + 3, need=5):
     """TAIL[N, K, k, m]：N 张里有 K 张要的，抽 k 张至少抽到 m 张的概率（无放回）。"""
     comb = np.zeros((n + 1, n + 1))
     comb[:, 0] = 1
@@ -325,8 +404,9 @@ def potentials(hand, unseen, rule, size, n_hand, n_deck, n_unseen, three):
     three：打巨蟒时不看手牌上限，固定补 3 张。
     留在手里的暗牌也是从 unseen 里随机来的，所以和新抽的牌合在一起算（The Mark 的暗牌必是人头牌，这里没有区分）。
     """
+    w, n_sub, _, SUBS, *_ = GRID[hand.shape[1]]
     suits, ranks, active = C["fits"][hand], C["ranks"][hand], C["chips"][hand]
-    keep = (n_hand[:, None] > torch.arange(N_HAND, device=DEVICE)).float()[:, None] * (1 - SUBS)
+    keep = (n_hand[:, None] > torch.arange(w, device=DEVICE)).float()[:, None] * (1 - SUBS)
     kept_suits, kept_ranks = keep @ suits, keep @ ranks  # n × 218 × 4 / 13
     deck_suits, deck_ranks = C["fits"][unseen].sum(1).long(), C["ranks"][unseen].sum(1).long()
     drawn = torch.where(three[:, None], 3.0, (size[:, None] - keep.sum(-1)).clamp(min=0)).minimum(n_deck[:, None])
@@ -348,7 +428,7 @@ def potentials(hand, unseen, rule, size, n_hand, n_deck, n_unseen, three):
     pattern = ((kept_ranks[..., WINDOW] == 0) * const([1, 2, 4, 8, 16])).sum(-1).long()  # n × 218 × 10
     row = torch.arange(len(hand), device=DEVICE)[:, None, None]
     p_straight = p_window[row, torch.arange(10, device=DEVICE), pattern, k3]
-    s_straight = est("Straight", rank_chips[WINDOW].sum(-1)).expand(-1, N_SUB, -1)
+    s_straight = est("Straight", rank_chips[WINDOW].sum(-1)).expand(-1, n_sub, -1)
 
     # 三条、四条：某个点数凑够张数
     p_trips, p_quads = (tail(N, deck_ranks[:, None], k3, (m - kept_ranks).clamp(0, 5).long()) for m in (3, 4))
@@ -379,7 +459,7 @@ LINES = {"flush": "Flush", "straight": "Straight", "trips": "Three of a Kind", "
 
 
 class Features(NamedTuple):
-    cards: Tensor  # n × (8 手牌 + 68 未见 + 68 弃牌堆)，花色已换成相对编号
+    cards: Tensor  # 和 Raw 一样，花色已换成相对编号。下面写的 8 和 218 是平时的手牌格数和选法数，手牌多时跟着变，见 GRID
     glob: Tensor
     cand: Tensor  # n × 2（出牌、弃牌）× 218 × 特征，占显存最多，用半精度存
     valid: Tensor  # n × 218
@@ -388,42 +468,50 @@ class Features(NamedTuple):
     kind: Tensor
     use: Tensor  # n × 2 × USE_F，用掉手里每种塔罗牌的前景。这里都是 0，由 tarot.look 填
     can_use: Tensor  # n × 2
+    hand: Tensor  # n × 8 × 牌面，每张手牌长什么样。暗牌是各种猜法的平均，另有一列标明它是暗的
 
 
-def relabel_suits(cards):
-    """把花色按“手里张数、筹码、牌库张数”从多到少重新编号。花色之间除了被 Boss 点名外完全对称，
-    换成相对编号后，网络不用把同一件事对四种花色各学一遍。返回新编号和每种花色的名次。"""
-    hand, unseen = cards[:, :N_HAND], cards[:, N_HAND : N_HAND + N_DECK]
+def suit_order(cards):
+    """花色按“手里张数、筹码、牌库张数”从多到少排，分数越高越靠前，n × 4。"""
+    w = width(cards)
+    hand, unseen = cards[:, :w], cards[:, w : w + N_DECK]
     suits = C["fits"][hand]
-    key = suits.sum(1) * 1000 + (suits * C["chips"][hand][..., None]).sum(1) + C["fits"][unseen].sum(1) / 100
-    place = key.argsort(dim=1, descending=True, stable=True).argsort(dim=1)
+    return suits.sum(1) * 1000 + (suits * C["chips"][hand][..., None]).sum(1) + C["fits"][unseen].sum(1) / 100
+
+
+def relabel_suits(cards, place=None):
+    """把花色换成它的名次（见 suit_order）。花色之间除了被 Boss 点名外完全对称，换成相对编号后，网络不用把同一件事对四种花色各学一遍。
+    返回新编号和每种花色的名次。"""
+    if place is None:
+        place = suit_order(cards).argsort(dim=1, descending=True, stable=True).argsort(dim=1)
     return torch.where(cards < HIDDEN, place.gather(1, C["suit"][cards]) * PER_SUIT + cards % PER_SUIT, cards), place
 
 
-def masks_within(n_hand, forced):
-    """n × 218：选的牌都在手里，并且包含了被强制选中的牌。"""
-    forced = forced.long()[:, None]
-    return (_masks < (1 << n_hand.long())[:, None]) & ((_masks & forced) == forced)
+def masks_within(n_hand, forced, w=N_HAND):
+    """n × 选法数：选的牌都在手里，并且包含了被强制选中的牌。w 是手牌格数。"""
+    forced, masks = forced.long()[:, None], GRID[w].masks
+    return (masks < (1 << n_hand.long())[:, None]) & ((masks & forced) == forced)
 
 
 def small_enough(raw):
-    """n × 218：打巨蟒（The Serpent）时，出牌或弃牌后固定补 3 张。选得太少，手牌会超过 8 张，网络看不下，所以不许这样选。
-    规则里可以这么做，这是我们自己少掉的打法。别的时候全是 True。"""
+    """n × 选法数：打巨蟒（The Serpent）时，出牌或弃牌后固定补 3 张，选得少手牌就越来越多，这是好事。
+    网络最多看 WIDE 张，只有会超过的选法不让选。别的时候全是 True。"""
     n_hand = raw.nums[:, NUMS.index("n_hand"), None]
-    return ~at_boss(raw, "bl_serpent")[:, None] | (n_hand - SIZE + 3 <= N_HAND)
+    return ~at_boss(raw, "bl_serpent")[:, None] | (n_hand - GRID[width(raw.cards)].size + 3 <= WIDE)
 
 
-def features(raw: Raw, draws=True) -> Features:
-    """draws=False 关掉补牌概率通道，对应 E10.1-A 的对照。"""
-    n = len(raw.cards)
+def features(raw: Raw, draws=True, down=None, place=None) -> Features:
+    """draws=False 关掉补牌概率通道，对应 E10.1-A 的对照。down、place 是把暗牌按一种猜法翻开以后用的，见 guesses。"""
+    n, (w, n_sub, masks, SUBS, SIZE, _) = len(raw.cards), GRID[width(raw.cards)]
     chips, target, hands, discards, size, n_deck, n_hand, slot, boss, boss_suit, n_unseen, gone_hidden, ante, dollars, forced, scale, ox, room = (
         raw.nums[:, : len(NUMS)].unbind(1)
     )
     levels, rule = raw.nums[:, LEVELS], rules(raw)
-    cards, place = relabel_suits(raw.cards)
-    hand, unseen = cards[:, :N_HAND], cards[:, N_HAND : N_HAND + N_DECK]
+    cards, place = relabel_suits(raw.cards, place)
+    hand, unseen = cards[:, :w], cards[:, w : w + N_DECK]
+    down = (hand == HIDDEN if down is None else down).float()
     gap = target - chips
-    valid = masks_within(n_hand, forced) & small_enough(raw)
+    valid = masks_within(n_hand, forced, w) & small_enough(raw)
     # 分数一律用“一手同花大约多少分”作单位，升级和底注变了尺度也不变。1 级时正好是 300
     unit = (rule.chips[:, H["Flush"]] + 40) * rule.mult[:, H["Flush"]]
 
@@ -431,12 +519,12 @@ def features(raw: Raw, draws=True) -> Features:
     kind = seen.kind
     score, sure = torch.where(valid, seen.mean, 0.0), torch.where(valid, seen.sure, 0.0)
     # 留下的牌里现成的最好一手：在“子集”上做一遍取最大
-    best = torch.zeros(n, 256, device=DEVICE)
-    best[:, _masks] = score
-    for i in range(N_HAND):
+    best = torch.zeros(n, 1 << w, device=DEVICE)
+    best[:, masks] = score
+    for i in range(w):
         b = best.view(n, -1, 2, 1 << i)
         b[:, :, 1] = torch.maximum(b[:, :, 0], b[:, :, 1])
-    kept_best = best[:, 255 ^ _masks]
+    kept_best = best[:, (1 << w) - 1 ^ masks]
 
     pot = potentials(hand, unseen, rule, size, n_hand, n_deck, n_unseen, at_boss(raw, "bl_serpent"))
     # 两类动作排在一起：第 1 维 0 是出牌，1 是弃牌
@@ -489,7 +577,6 @@ def features(raw: Raw, draws=True) -> Features:
         (left / per).clamp(max=10), (left / per).clamp(max=10) / hands_after.clamp(min=1), (SIZE / 5).expand_as(live), ratio(kept_best) * live,
     ]  # fmt: skip
     # ---- 以下是第一底注之后加的列
-    down = (hand == HIDDEN).float()
     faces = C["ranks"][unseen][..., 9:12].sum((1, 2)) / n_unseen.clamp(min=1)
     blind_draw = at_boss(raw, "bl_wheel") / 7 + at_boss(raw, "bl_mark") * faces  # 新抽的牌有多大比例是暗的。1/7 是引擎里的常数
     dark = both((blind_draw + at_boss(raw, "bl_fish"))[:, None] + zero, blind_draw[:, None] + zero) * pot["drawn"][:, None] / 5
@@ -507,7 +594,7 @@ def features(raw: Raw, draws=True) -> Features:
     cash = (seen.scores @ in_hand("pay")[..., None])[..., 0] + kept_of("rent") * clears[:, 0]
     columns += [blue.minimum(room[:, None, None]) / 2, both(zero, pick_sum(in_hand("purple")).minimum(room[:, None])) / 2, both(cash / 10, zero)]
     # 先按特征堆叠再转置，比直接在最后一维堆叠快得多
-    cand = torch.stack([(c * valid[:, None]).expand(n, 2, N_SUB) for c in columns]).permute(1, 2, 3, 0).half()
+    cand = torch.stack([(c * valid[:, None]).expand(n, 2, n_sub) for c in columns]).permute(1, 2, 3, 0).half()
 
     now = sure.amax(1)
     two = torch.where(valid & (hands[:, None] > 1), score + kept_best[:, 0], score).amax(1)  # 接连两手的得分
@@ -515,7 +602,7 @@ def features(raw: Raw, draws=True) -> Features:
     named = torch.where(boss_suit >= 0, place.gather(1, boss_suit.clamp(min=0).long()[:, None])[:, 0], 4)
     kinds = one_hot(boss.long(), len(BOSS_KINDS))
     count = lambda name, zone: C[name][zone].sum(1)
-    marks = C["look"][raw.cards][..., MARKS].sum(1)
+    marks = MARK_OF[raw.cards].sum(1)
     glob = torch.cat([
         (levels - 1) / 3,
         torch.stack([chips / target, (gap / unit).clamp(max=10), (target / unit / 2).clamp(max=10), size / 8, n_deck / 52, deck_dead,
@@ -529,11 +616,16 @@ def features(raw: Raw, draws=True) -> Features:
         # ---- 以下是加塔罗牌时加的列
         raw.nums[:, HELD],
         # ---- 以下是打完整对局时加的列：整副牌里各种强化牌的张数，还剩几张牌，目标分调低了几倍
-        marks / 4, ((n_hand + n_unseen + (raw.cards[:, N_HAND + N_DECK :] < PAD).sum(1)) / 52 - 1)[:, None], scale.log2()[:, None] / 4,
+        marks / 4, ((n_hand + n_unseen + (raw.cards[:, w + N_DECK :] < PAD).sum(1)) / 52 - 1)[:, None], scale.log2()[:, None] / 4,
         # ---- 以下是加标准包时加的列：整副牌里各种版本、各种蜡封的张数，道具槽位空几格
-        C["look"][raw.cards][..., TRIMS].sum(1) / 4, room[:, None] / 2,
+        TRIM_OF[raw.cards].sum(1) / 4, room[:, None] / 2,
+        # ---- 以下是加优惠券时加的列：已经买下的优惠券，还剩几次出牌、弃牌（上面的格子到 5 和 4 为止），是不是退到了第 0 底注
+        raw.nums[:, OWNED], hands[:, None] / 4, discards[:, None] / 3, (ante < 1).float()[:, None],
+        # ---- 以下是加打法条件时加的列，照常打全是 0；指定的那种打法写 1 + 现在改到几成，价值头从这里出发往后估（models.Foresight）
+        one_hot(raw.nums[:, PLAN].long(), N_PLANS)[:, 1:] * (1 + progress(raw.cards, raw.nums[:, PLAN]))[:, None],
     ], 1)  # fmt: skip
-    return Features(cards, glob, cand, valid, discards > 0, score, kind, raw.nums.new_zeros(n, N_USE, USE_F), valid.new_zeros(n, N_USE))
+    look = torch.cat([CARDS[hand][..., :DARK], down[..., None], CARDS[hand][..., DARK + 1 :]], -1)
+    return Features(cards, glob, cand, valid, discards > 0, score, kind, raw.nums.new_zeros(n, N_USE, USE_F), valid.new_zeros(n, N_USE), look)
 
 
 CHUNKS = 256, 512, 1024
@@ -541,7 +633,7 @@ CHUNKS = 256, 512, 1024
 FAITHFUL = {"emulate_precision_casts": True, "eager_numerics.division_rounding": True}
 
 
-def compiled(f):
+def compiled(f, chunks=CHUNKS):
     """把 f(一批局面, …) 编译成显卡代码，快 3 倍左右，结果只差浮点误差。没有显卡时原样返回。
     局面是每个字段都一行一局的 NamedTuple。每次按固定的 1,024、512 或 256 行算，不够就重复第一行，算完再切掉。
     每个进程第一次用到时要多花几秒到十几秒编译。"""
@@ -552,8 +644,8 @@ def compiled(f):
     def run(x, *rest):
         n, at, parts = len(x[0]), 0, []
         while at < n:
-            size = next((c for c in CHUNKS if n - at <= c), CHUNKS[-1])
-            part = [v[at : at + size] for v in x]
+            size = next((c for c in chunks if n - at <= c), chunks[-1])
+            part = [v[at : at + size] for v in x if v is not None]
             if (short := size - len(part[0])) > 0:
                 part = [torch.cat([v, v[:1].expand(short, *v.shape[1:])]) for v in part]
             parts.append(quick(type(x)(*part), *rest))
@@ -563,7 +655,116 @@ def compiled(f):
     return run
 
 
-quick_features = compiled(features)
+_quick_features = compiled(features)
+# 手牌超过 8 张的局面，起初只占百分之几；会买油漆刷（手牌上限加 1）以后能到两三成，所以也留一个大一点的尺寸。
+# 不编译的话，几十行也要让显卡跑两千多个小计算，和一千行的普通局面一样慢
+_wide_features = compiled(features, (64, 256))
+
+
+FEW = 32  # 16 张手牌有 6,884 种选法，展开一个局面要用 13 MB 显存，一次最多算这么多个
+
+
+def bit_by_bit(f, x, size=FEW):
+    """手牌 13 张以上的局面，一次只算几十个，再接起来。这种局面只有巨蟒会有，很少，不专门编译。"""
+    parts = [f(type(x)(*(None if v is None else v[i : i + size] for v in x))) for i in range(0, len(x[0]), size)]
+    return parts[0] if len(parts) == 1 else tree_map(lambda *xs: None if xs[0] is None else torch.cat(xs), *parts)
+
+
+@torch.no_grad()  # 训练时开着梯度、采样时关着，编译器会各编一份；尺寸又有五种，超过它最多留 8 份的限制，就退回不编译的走法
+def quick_features(raw):
+    w, raw = width(raw.cards), Raw(raw.cards, raw.nums)
+    return _quick_features(raw) if w == N_HAND else _wide_features(raw) if w <= 12 else bit_by_bit(features, raw)
+
+
+class Guess(NamedTuple):
+    """暗牌按一种猜法翻开以后的局面，一行一种猜法。"""
+
+    cards: Tensor
+    nums: Tensor
+    down: Tensor  # n × 手牌格数，哪几张其实是暗的
+    place: Tensor  # 花色的名次，同一个局面的各种猜法共用一套
+
+
+def dark_rows(raw):
+    """哪些局面手里有暗牌、又有猜法。"""
+    if raw.maybe is None:
+        return raw.cards.new_zeros(0)
+    return ((raw.cards[:, : width(raw.cards)] == HIDDEN).any(1) & (raw.maybe[:, 0, 0] >= 0)).nonzero()[:, 0]
+
+
+def turn_over(raw, guess):
+    """把手里的暗牌换成猜的牌，并从没见过的牌里去掉它们。guess：n × 手牌格数，第 1、2……张暗牌各是什么。"""
+    hand, unseen, gone = raw.cards.split([width(raw.cards), N_DECK, N_DECK], 1)
+    down = hand == HIDDEN
+    nth = (down.long().cumsum(1) - 1).clamp(min=0)
+    hand, unseen = torch.where(down, guess.long().gather(1, nth), hand), unseen.clone()
+    for j in range(int(down.sum(1).max())):
+        same = unseen == guess[:, j, None]
+        at = same.long().argmax(1, keepdim=True)
+        unseen.scatter_(1, at, torch.where(same.gather(1, at), PAD, unseen.gather(1, at)))
+    nums = raw.nums.clone()
+    nums[:, NUMS.index("n_unseen")] -= down.sum(1)
+    return Raw(torch.cat([hand, unseen, gone], 1), nums), down
+
+
+def settled(raw):
+    """手里有暗牌的局面，按居中的那种猜法翻开。给塔罗牌挑目标这类要算很多遍的地方用。"""
+    if not len(i := dark_rows(raw)):
+        return Raw(raw.cards, raw.nums)
+    open_, _ = turn_over(rows(raw, i), raw.maybe[i, N_GUESS // 2])
+    return Raw(raw.cards.index_copy(0, i, open_.cards), raw.nums.index_copy(0, i, open_.nums))
+
+
+def guesses(raw):
+    """每个局面的每种猜法写成一行，重复的合并。返回 (Guess, 每行属于第几个局面, 这种猜法占多大比例)。"""
+    n, up = len(raw.cards), raw.maybe
+    new = torch.cat([up.new_ones(n, 1) > 0, (up[:, 1:] != up[:, :-1]).any(-1)], 1)  # 猜法是排好的，相同的都挨着
+    row, which = new.nonzero().unbind(1)
+    share = torch.bincount(new.flatten().long().cumsum(0) - 1, minlength=len(row)).float() / N_GUESS
+    open_, down = turn_over(rows(raw, row), up[row, which])
+    (order,) = blend([suit_order(open_.cards)], row, share, n)
+    place = order.argsort(dim=1, descending=True, stable=True).argsort(dim=1)
+    return Guess(open_.cards, open_.nums, down, place[row]), row, share
+
+
+def blend(xs, row, share, n):
+    """每一项里，同一个局面的各行按比例加起来。先排成“局面 × 第几种猜法”再求和，次序是固定的：显卡上几行同时往一处加，先后不定，每次算出来差最后一位。"""
+    here = torch.arange(len(row), device=row.device)
+    at, much = row.new_zeros(n, N_GUESS), share.new_zeros(n, N_GUESS)
+    spot = row, here - torch.searchsorted(row, row)
+    at[spot], much[spot] = here, share
+    out = []
+    for x in xs:
+        size = max(1, (1 << 24) // (N_GUESS * x[0].numel()))  # 一次几个局面，免得显存不够
+        out.append(torch.cat([(x[a].float() * m.view(-1, N_GUESS, *(1,) * (x.dim() - 1))).sum(1) for a, m in zip(at.split(size), much.split(size))]))
+    return out
+
+
+_open = lambda g: features(Raw(g.cards, g.nums), True, g.down, g.place)
+_opened, _wide_opened = compiled(_open), compiled(_open, (64, 256))
+
+
+@torch.no_grad()
+def guessed(raw):
+    """手里有暗牌的局面的网络输入：每种猜法各算一遍，再取平均。于是“是不是同花”变成“有多大机会是同花”，得分变成平均得分。"""
+    g, row, share = guesses(raw)
+    first = torch.cat([row.new_ones(1) > 0, row[1:] != row[:-1]]).nonzero()[:, 0]
+    parts, n = [], len(raw.cards)
+    for at in range(0, len(row), CHUNKS[-1]):
+        s = slice(at, at + CHUNKS[-1])
+        w, part = width(raw.cards), Guess(*(f[s] for f in g))
+        x = _opened(part) if w == N_HAND else _wide_opened(part) if w <= 12 else bit_by_bit(_open, part)
+        parts.append((x, blend([x.glob, x.cand, x.score, x.hand], row[s], share[s], n)))
+    glob, cand, score, hand = (sum(p[1][i] for p in parts) for i in range(4))
+    same = lambda name: torch.cat([getattr(p[0], name) for p in parts])[first]
+    return Features(relabel_suits(raw.cards, g.place[first])[0], glob, cand.half(), same("valid"), same("can_discard"), score, same("kind"), same("use"), same("can_use"), hand)
+
+
+def sense(raw):
+    """出牌网络的输入，暗牌按推出来的可能取平均。"""
+    out = quick_features(Raw(raw.cards, raw.nums))
+    return out if not len(i := dark_rows(raw)) else Features(*(a.index_copy(0, i, b) for a, b in zip(out, guessed(rows(raw, i)))))
+
 
 # 第一底注策略见过的列数。后面的列在初始化时权重为 0，不会带进随机噪声
 OLD_CARD_F, OLD_CAND_F, OLD_GLOBAL_F = 20, 46, 77

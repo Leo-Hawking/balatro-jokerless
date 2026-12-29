@@ -1,6 +1,6 @@
 """报告用的网页零件：几种 SVG 图、表格、提示框。不依赖画图库，一个文件就能打开，深浅两种底色都能看。
 
-颜色只用三个系列色和一个灰色，已用色觉差异检查过；每张图都配一张折叠的数据表。
+系列色按固定的次序用，相邻的几个已用色觉差异检查过；浅底上对比不够的几种，旁边一定有字。每张图都配一张折叠的数据表。
 """
 
 import json
@@ -8,9 +8,9 @@ from html import escape
 
 CSS = """
 @font-face{font-family:Quote;src:local("Microsoft YaHei"),local("PingFang SC"),local("Noto Sans CJK SC"),local("Noto Sans SC");unicode-range:U+2018-201D}
-:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--grid:#e7e7e7;--axis:#c2c2c2;--line:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--s3:#00b894;--s0:#a3a3a3;--wash:#f1f5fb}
-@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s0:#7d7d7d;--wash:#1b232e}}
-:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s0:#7d7d7d;--wash:#1b232e}
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--grid:#e7e7e7;--axis:#c2c2c2;--line:rgba(11,11,11,.10);--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s7:#6a4ce2;--s8:#ec4647;--s0:#a3a3a3;--wash:#f1f5fb}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s7:#9887ef;--s8:#eb6263;--s0:#7d7d7d;--wash:#1b232e}}
+:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:rgba(255,255,255,.10);--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s7:#9887ef;--s8:#eb6263;--s0:#7d7d7d;--wash:#1b232e}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.75 Quote,"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
 main{max-width:920px;margin:0 auto;padding:40px 20px 80px}
@@ -114,7 +114,7 @@ def bars(rows, top, fmt, label, left=170, width=860, step=34, tick=None):
 
 
 def dots(rows, low, high, tick, fmt, label, left=190, width=860, step=40, mark=None):
-    """点图。rows: (名字, [(值, 颜色, 是否空心小点)], (下限, 上限, 颜色) 或 None, 提示行)。mark: (值, 名字) 画一条参考虚线。"""
+    """点图。rows: (名字, [(值, 颜色, 样子)], (下限, 上限, 颜色) 或 None, 提示行)，样子是 False 大点、True 小点、"bar" 竖条。mark: (值, 名字) 画一条参考虚线。"""
     x, h, head = lambda v: left + (v - low) / (high - low) * (width - left - 60), step * len(rows) + 26, 22 if mark else 0
     out = [f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{head}" y2="{head + h - 24}" stroke="var(--grid)"/><text x="{x(t):.1f}" y="{head + h - 6}" text-anchor="middle">{fmt(t)}</text>' for t in tick]
     if mark:
@@ -125,6 +125,9 @@ def dots(rows, low, high, tick, fmt, label, left=190, width=860, step=40, mark=N
         if span:
             inner += f'<line x1="{x(span[0]):.1f}" x2="{x(span[1]):.1f}" y1="{y}" y2="{y}" stroke="var({span[2]})" stroke-width="2" stroke-linecap="round"/>'
         for v, color, small in points:
+            if small == "bar":
+                inner += f'<rect class="mark" x="{x(v) - 3:.1f}" y="{y - 11}" width="6" height="22" rx="2" fill="var({color})" stroke="var(--card)"/>'
+                continue
             inner += f'<circle class="mark" cx="{x(v):.1f}" cy="{y}" r="{3 if small else 6}" fill="var({color})" stroke="var(--card)" stroke-width="{1 if small else 2}"/>'
         out.append(_hot([name, *tip], inner))
     return _svg(width, h + head, "".join(out), label)
@@ -146,9 +149,9 @@ def twin(rows, spans, rates, heads, fmt, label, left=80, width=860, step=27):
     return _svg(width, top + h + 24, "".join(out), label)
 
 
-def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=860, height=320, mark=None, note=""):
-    """折线图。series: [(名字, 值, 颜色)]，悬停时一次列出全部系列。tick、xtick 是纵轴和横轴的刻度。mark: (值, 名字) 画一条参考虚线。"""
-    right, bottom = 110, 44
+def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=860, height=320, mark=None, note="", right=110, tail=True):
+    """折线图。series: [(名字, 值, 颜色)]，悬停时一次列出全部系列。tick、xtick 是纵轴和横轴的刻度。mark: (值, 名字) 画一条参考虚线。tail 是在线的末端写名字，几条线末端挤在一起时关掉，只留图例。"""
+    bottom = 44
     x, y = (lambda v: left + (v - xs[0]) / (xs[-1] - xs[0]) * (width - left - right)), (lambda v: 10 + (high - v) / (high - low) * (height - bottom - 10))
     out = [f'<line x1="{left}" x2="{width - right}" y1="{y(t):.1f}" y2="{y(t):.1f}" stroke="var(--grid)"/><text x="{left - 8}" y="{y(t) + 4:.1f}" text-anchor="end">{fmt(t)}</text>' for t in tick]
     out += [f'<text x="{x(v):.1f}" y="{height - bottom + 20}" text-anchor="middle">{xfmt(v)}</text>' for v in xtick]
@@ -157,12 +160,13 @@ def lines(xs, series, low, high, tick, xtick, fmt, xfmt, label, left=52, width=8
         out.append(f'<line x1="{left}" x2="{width - right}" y1="{y(mark[0]):.1f}" y2="{y(mark[0]):.1f}" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="{width - right - 4}" y="{y(mark[0]) + 17:.1f}" text-anchor="end">{escape(mark[1])}</text>')
     ends = sorted((y(v[-1]), name) for name, v, _ in series)
     place = {name: h for h, name in ends}
-    for (a, _), (b, name) in zip(ends, ends[1:]):
-        place[name] = max(place[name], a + 17)
+    for (_, above), (_, name) in zip(ends, ends[1:]):  # 挨得太近的往下让，让过的也算
+        place[name] = max(place[name], place[above] + 17)
     for name, v, color in series:
         path = " ".join(f"{x(a):.1f},{y(b):.1f}" for a, b in zip(xs, v))
         out.append(f'<polyline points="{path}" fill="none" stroke="var({color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="{x(xs[-1]):.1f}" cy="{y(v[-1]):.1f}" r="4" fill="var({color})" stroke="var(--card)" stroke-width="2"/>')
-        out.append(f'<text class="n" x="{x(xs[-1]) + 10:.1f}" y="{place[name] + 5:.1f}">{escape(name)}</text>')
+        if tail:
+            out.append(f'<text class="n" x="{x(xs[-1]) + 10:.1f}" y="{place[name] + 5:.1f}">{escape(name)}</text>')
     half = (x(xs[1]) - x(xs[0])) / 2
     for i, v in enumerate(xs):
         tip = [f"{note} {xfmt(v)}", *([fmt(s[i], True), name, color] for name, s, color in series)]
@@ -188,6 +192,21 @@ def columns(groups, series, top, tick, fmt, label, left=44, width=860, height=30
         out.append(_hot([group, *([fmt(v[i]), name, color] for name, v, color in series if v[i] is not None)], f'<rect class="hit" x="{mid - slot / 2:.1f}" y="0" width="{slot:.1f}" height="{height - bottom}"/>{inner}'))
         out.append(f'<text class="n" x="{mid:.1f}" y="{height - 8}" text-anchor="middle">{escape(group)}</text>')
     return _svg(width, height, "".join(out), label)
+
+
+def stack(rows, parts, label, left=170, width=860, step=36):
+    """每条加起来 100% 的横条。rows: (名字, [几成], 提示行)；parts: [(名字, 颜色, 上面的字用什么颜色)]，颜色是任意 CSS 颜色。放得下的段把百分比写在上面。"""
+    out, long = [], width - left - 4
+    for i, (name, shares, tip) in enumerate(rows):
+        y, x, inner = i * step + 6, left, f'<text class="n" x="{left - 10}" y="{i * step + 24}" text-anchor="end">{escape(name)}</text>'
+        for v, (_, color, ink) in zip(shares, parts):
+            w = max(v * long - 2, 0)
+            inner += f'<rect class="mark" x="{x:.1f}" y="{y}" width="{w:.1f}" height="24" rx="3" fill="{color}"/>'
+            if w > 34:
+                inner += f'<text x="{x + w / 2:.1f}" y="{y + 17}" text-anchor="middle" style="fill:{ink}">{v:.0%}</text>'
+            x += v * long
+        out.append(_hot([name, *([f"{v:.0%}", part[0]] for v, part in zip(shares, parts)), *tip], f'<rect class="hit" x="0" y="{i * step}" width="{width}" height="{step}"/>{inner}'))
+    return _svg(width, step * len(rows) + 4, "".join(out), label)
 
 
 def diagram(boxes, arrows, notes, height, label, width=860):

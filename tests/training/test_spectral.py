@@ -12,14 +12,14 @@ from balatro_rl import EDITIONS, Env  # noqa: E402
 
 from training.baselines import chase  # noqa: E402
 from training import splits  # noqa: E402
-from training.encoding import CODE, DEVICE, digits, upload  # noqa: E402
+from training.encoding import CODE, DEVICE, WIDE, digits, upload  # noqa: E402
 from training.journey import copies, ghosts, journey, ledger, supply, tale  # noqa: E402
 from training.models import PlayNet, adopt  # noqa: E402
 from training.replay import GHOST_NAME, play, show  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.runner import Game, play_all  # noqa: E402
 from training.shopnet import (  # noqa: E402
-    FULL_DECK, GAIN_COL, GHOST_COLS, GLOB_F, LATE_ITEM_F, N_PICKS, PRICE_COL, ShopNet, choices, visit,
+    FULL_DECK, GAIN_COL, GHOST_COLS, GHOST_GLOB_F, LATE_ITEM_F, N_PICKS, PRICE_COL, ShopNet, choices, visit,
 )  # fmt: skip
 from training.spectral import AURA, CHOSEN, DEALS, GHOSTS, GROW, RANDOM, SEAL, SINGLE, SPECTRAL, aim_ghosts, changed, choose, trials  # noqa: E402
 from training.tarot import AIMS, as_opening, worth  # noqa: E402
@@ -176,7 +176,7 @@ def test_old_policies_keep_their_odds(visits, play_net):
     first = ShopNet().to(DEVICE)
     torch.nn.init.normal_(first.score[-1].weight, std=0.3)
     old = {k: v.clone() for k, v in first.state_dict().items()}
-    old["item.0.weight"], old["trunk.0.weight"] = old["item.0.weight"][:, :LATE_ITEM_F], old["trunk.0.weight"][:, : GLOB_F + 6 * first.d]
+    old["item.0.weight"], old["trunk.0.weight"] = old["item.0.weight"][:, :LATE_ITEM_F], old["trunk.0.weight"][:, : GHOST_GLOB_F + 6 * first.d]
     net = adopt(ShopNet().to(DEVICE), old)
     offers = lambda o: o["phase"] == "shop" and any(k in SPECTRAL for k, _ in o["shop_packs"])
     some = [(o, e) for e, o, _ in visits if offers(o)][:200]
@@ -198,8 +198,9 @@ def test_journey_counts_ghosts(play_net):
         slots, x = visit(play_net, obs, envs, 3)
         with torch.no_grad():
             picks = torch.distributions.Categorical(logits=shop_net(x).logp).sample().tolist()
-        opens = [[a for a in row if a and a[0] == "open_pack" and o["shop_packs"][a[1]][0] in SPECTRAL] for o, row in zip(obs, slots)]
-        return [p[0] if p else row[i] for p, row, i in zip(opens, slots, picks)]  # 幻灵包能开就开，其余随机
+        rare = lambda o, a: a[0] == "open_pack" and o["shop_packs"][a[1]][0] in SPECTRAL or a[0] == "pick" and o["pack"][a[1]] in ("c_cryptid", "c_immolate")
+        first = [[a for a in row if a and rare(o, a)] for o, row in zip(obs, slots)]
+        return [p[0] if p else row[i] for p, row, i in zip(first, slots, picks)]  # 幻灵包能开就开，神秘生物和火祭见到就拿，其余随机
 
     roots, begin = splits.DIAGNOSTICS[:200], [{"dollars": 30}] * 200  # 送 30 元开局，买得起更多包
     logs, stage = play(roots, chase, None, "ante3", shop=wander, begin=begin)
@@ -238,6 +239,6 @@ def test_journey_counts_ghosts(play_net):
 
 
 def test_cards_and_aims_agree():
-    assert [AIMS[i] for i in SINGLE] == [1 << j for j in range(8)]
+    assert [AIMS[i] for i in SINGLE] == [1 << j for j in range(WIDE)]
     assert all(c in CODE for c in [("Spades", 2, None, e, s, False, False) for e in EDITIONS for s in SEAL.values()])
     assert not [k for k in choices({"phase": "spectral_pack", "pack": ["c_ankh"], "hand": [], "unseen": [], "discard": []}, type("E", (), {"legal_actions": lambda self: []})(), 3)[:N_PICKS] if k]

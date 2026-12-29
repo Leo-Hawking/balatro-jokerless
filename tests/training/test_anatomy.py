@@ -167,7 +167,7 @@ def test_small(monkeypatch):
 def test_late(monkeypatch):
     """走到第 8 底注的局：牌组什么样、最大的一手是什么。目标分压到极低，让随便打的也能走到。"""
     monkeypatch.setattr(anatomy, "Env", lambda root: Env(root, None, 0.001))
-    roots, logs, want, stage, suits = list(range(1_323_200, 1_323_206)), [], [], [], []
+    roots, logs, want, stage, suits = list(range(1_323_200, 1_323_210)), [], [], [], []
     for root in roots:
         env, log, rng, done, wins, best, row = Env(root, None, 0.001), [], np.random.default_rng(root), False, 0, (-1, None), None
         used, offers, before = Counter(), [0, 0, 0, 0], None

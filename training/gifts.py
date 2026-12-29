@@ -21,7 +21,7 @@ from .ante_two import DATA
 from .crew import Crew, contest
 from .decks import PLAIN, altered, of_rank, of_suit
 from .dig import advise
-from .encoding import DEVICE, N_SUB, encode
+from .encoding import DEVICE, N_HAND, N_SUB, encode
 from .full_evidence import gain
 from .replay import HAND, goods, network, store
 from .report import table
@@ -63,7 +63,7 @@ def holding(choose, **ways):
     @torch.no_grad()
     def act(obs):
         kinds, subs = map(list, choose(obs))
-        todo = [i for i, k in enumerate(kinds) if k < 2]
+        todo = [i for i, k in enumerate(kinds) if k < 2 and len(obs[i]["hand"]) <= N_HAND]
         want = torch.tensor([kinds[i] * N_SUB + subs[i] for i in todo], device=DEVICE)
         for i, a in zip(todo, advise(encode([obs[i] for i in todo]), want, **ways).tolist() if todo else ()):
             if a >= 0:

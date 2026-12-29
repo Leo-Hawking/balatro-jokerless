@@ -22,7 +22,7 @@ from .confirm_deck import OUT, cases
 from .confirm_full import FULL, GAMES, START, load
 from .crew import tour
 from .dig import sight
-from .encoding import CHIPS, N_HAND, SLOTS, SUBS, TAROTS, C, encode
+from .encoding import CHIPS, GRID, SLOTS, TAROTS, C, encode, width
 from .encoding import table as original
 from .journey import ANTES, main_hand, whole_deck
 from .replay import goods, item_of, network, store
@@ -144,8 +144,8 @@ def strikes(roots, logs, block=64):
             some = todo[i : i + 512]
             raw = encode([obs for *_, obs in some])
             beats = sight(raw)[2]
-            blue = C["blue"][raw.cards[:, :N_HAND]].float()
-            stay = torch.where(beats, blue.sum(1, keepdim=True) - blue @ SUBS.T, -1.0).amax(1).tolist()  # 一种过关的打法都没有是 -1
+            blue = C["blue"][raw.cards[:, : (w := width(raw.cards))]].float()
+            stay = torch.where(beats, blue.sum(1, keepdim=True) - blue @ GRID[w].subs.T, -1.0).amax(1).tolist()  # 一种过关的打法都没有是 -1
             for (at, play, obs), now in zip(some, stay):
                 row = rows[at]
                 if now >= 0 and at not in ready:

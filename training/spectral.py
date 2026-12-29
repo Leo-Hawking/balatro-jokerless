@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from balatro_rl import EDITIONS, SEALS
 
-from .encoding import DEVICE, N_HAND, digits, table, upload
+from .encoding import DEVICE, WIDE, digits, table, upload
 from .tarot import AIMS, as_opening, worth
 
 _config = {t["key"]: t["config"] for t in table("spectrals")}
@@ -25,7 +25,7 @@ SPECTRAL = {p["key"]: (p["config"]["extra"], p["config"]["choose"]) for p in tab
 MOST = max(p["config"]["extra"] for p in table("boosters") if p["kind"] in ("Spectral", "Standard"))  # 最大的包有几张
 DEALS = 3  # 标准包估价时发几手取平均
 AURA = dict(zip(EDITIONS, (0.5, 0.35, 0.15)))  # 光环给每种版本的机会（common_events.lua 的 poll_edition，必出、没有负片）
-SINGLE = np.array([AIMS.index(1 << j) for j in range(N_HAND)])  # 只选第 j 张，在 AIMS 里是第几个
+SINGLE = np.array([AIMS.index(1 << j) for j in range(WIDE)])  # 只选第 j 张，在 AIMS 里是第几个
 assert list(AURA) == ["foil", "holo", "polychrome"]
 
 
@@ -46,7 +46,7 @@ def joined(obs):
     deck, spots, after = [c for zone in ("hand", "unseen", "discard") for c in obs[zone]], [], []
     rng = np.random.default_rng([obs["round"], int(max(obs["dollars"], 0)), len(deck)])
     for _ in range(DEALS):
-        order, n = rng.permutation(len(deck)).tolist(), min(obs["hand_size"], N_HAND)
+        order, n = rng.permutation(len(deck)).tolist(), min(obs["hand_size"], WIDE)
         rest = [deck[i] for i in order[n:]]
         now = {**as_opening(obs), "hand": [deck[i] for i in order[:n]], "unseen": rest, "deck_count": len(rest)}
         spots += [(-1, 0, 1 / DEALS)] + [(i, -1, 1 / DEALS) for i in range(len(obs["pack"]))]
@@ -54,14 +54,19 @@ def joined(obs):
     return spots, after
 
 
+def dealt(obs):
+    """拆塔罗包、幻灵包时发的牌，当成下一个盲注的首手，见 as_opening。大的幻灵包能拿两张，第一张加的牌会让手牌变多；超过网络看得下的张数时，多的算回牌库，只在前面的里选。"""
+    now = as_opening(obs)
+    more = now["hand"][WIDE:]
+    return now | {"hand": now["hand"][:WIDE], "unseen": now["unseen"] + more, "deck_count": now["deck_count"] + len(more)} if more else now
+
+
 def trials(obs):
     """拆开的幻灵包里，每张要选目标的牌挨个试一遍。返回 (包里第几张, 手里第几张, 机会) 和对应的局面，第一行是还没用时的样子，写成 -1。
     拆开的是标准包时见 joined。"""
     if obs["phase"] == "standard_pack":
         return joined(obs)
-    now = as_opening(obs)
-    more = now["hand"][N_HAND:]  # 大包能拿两张，第一张加的牌会让手牌超过 8 张。多的算回牌库，只在前 8 张里选
-    now |= {"hand": now["hand"][:N_HAND], "unseen": now["unseen"] + more, "deck_count": now["deck_count"] + len(more)}
+    now = dealt(obs)
     spots, after = [(-1, 0, 1.0)], [now]
     for i, key in enumerate(obs["pack"]):
         for j in range(len(now["hand"])) if key in CHOSEN else ():
@@ -75,7 +80,7 @@ def choose(net, raw, owner, spots, n, heat=0.0):
     """给 n 个幻灵包、标准包里的牌估价，要选目标的顺便挑目标。raw、owner、spots 一行一种试用结果：局面、属于第几个包、见 trials。
     返回 n × MOST 的目标（AIMS 的下标，不用选或者没得选的是 -1）和价值涨多少。heat 见 tarot.search。"""
     owner, card, spot = owner.astype(int), spots[:, 0].astype(int), spots[:, 1].astype(int)
-    value, there = np.zeros((n, MOST + 1, N_HAND)), np.zeros((n, MOST + 1, N_HAND), bool)
+    value, there = np.zeros((n, MOST + 1, WIDE)), np.zeros((n, MOST + 1, WIDE), bool)
     np.add.at(value, (owner, card, spot), worth(net, raw).cpu().numpy() * spots[:, 2])  # 第 -1 列放还没用时的价值
     there[owner, card, spot] = True
     gain = np.where(there[:, :MOST], value[:, :MOST] - value[:, -1, :1, None], -np.inf)

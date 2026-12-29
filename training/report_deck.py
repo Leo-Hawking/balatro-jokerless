@@ -1,6 +1,6 @@
 """改造牌组这一阶段的统计报告，一个网页文件：python -m training.report_deck
 
-只读存好的结果，几秒写出 data/training/deck_report.html。正文在 report_deck_text.py。要先跑完这些（R 是正式训练的运行名，S 是它的起点）：
+只读存好的结果，几秒写出 data/training/reports/ 里的第 6 份。正文在 report_deck_text.py。要先跑完这些（R 是正式训练的运行名，S 是它的起点）：
 
     python -m training.confirm_deck                                   # 没用过的开局上的成绩，逐步重放
     python -m training.special S1 R1 S2 R2                             # 开局送特殊牌组，练之前和练之后
@@ -18,7 +18,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import anatomy, cards, confirm, forks, gifts, special
+from . import anatomy, cards, confirm, forks, gifts, reports, special
 from .ante_two import DATA
 from .charts import columns, diagram, dots, page, table
 from .confirm_deck import NO_CARDS, NO_GHOST, OUT, cases, legs
@@ -52,7 +52,7 @@ gap = lambda x: "{}&nbsp;±{:.2f}".format(plus(half(x)[0]), half(x)[1])  # 表�
 won = lambda stage: np.asarray(stage) // 3  # 打过几个盲注 → 过了几个底注
 
 
-def watched(path=DATA / "watch.html"):
+def watched(path=reports.path("watch")):
     """回放网页里的六局：每局一个字典，见 watch.py。加上最后一关打到多少分。"""
     text = path.read_text()
     found = json.JSONDecoder().raw_decode(text[text.index("const D=") + 8 :])[0]
@@ -358,8 +358,7 @@ def main():
     from .report_deck_text import body  # 正文单独放，这里只管数据和图
 
     text = page("目前的策略：结构、决策和牌局统计", body(Data()))
-    (DATA / "deck_report.html").write_text(text)
-    print(f"写好 {DATA / 'deck_report.html'}（{len(text) / 1e3:.0f} KB）")
+    print(f"写好 {reports.save('deck', text)}（{len(text) / 1e3:.0f} KB）")
 
 
 assert {NO_CARDS, NO_GHOST} <= set(cases().get(91, {NO_CARDS: 0, NO_GHOST: 0}))

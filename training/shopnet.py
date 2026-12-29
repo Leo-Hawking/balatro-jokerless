@@ -76,11 +76,13 @@ class Visit(NamedTuple):
 
 def choices(obs, env, goods=0, aims=()):
     """allowed 里去掉这次训练不给的东西（见 runner.Stock）。"""
-    slots, ban = allowed(obs, env, goods, aims), getattr(goods, "ban", ())
-    if not ban:
-        return slots
-    left = [None if a and called(a, obs) in ban else a for a in slots]
-    return left if any(left) else slots  # 天体包里全是不给的，只能拿一张
+    return barred(allowed(obs, env, goods, aims), obs, getattr(goods, "ban", ()))
+
+
+def barred(slots, obs, ban):
+    """选项里去掉 ban 点名的。天体包里全是不给的，也只能拿一张，那就照旧。"""
+    left = [None if a and called(a, obs) in ban else a for a in slots] if ban else slots
+    return left if any(left) else slots
 
 
 def called(action, obs):

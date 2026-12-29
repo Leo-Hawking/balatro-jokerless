@@ -22,8 +22,8 @@ RICH, EASY, ROOTS = {"dollars": 80}, 0.003, range(7_500, 7_530)
 
 
 @pytest.fixture(scope="module")
-def played():
-    """没练过的网络打目标分很低的局：每局的动作记录。"""
+def nets():
+    """没练过的出牌网络、商店网络。"""
     torch.manual_seed(0)
     play, shop = PlayNet(goal=8).to(DEVICE), ShopNet(goal=8).to(DEVICE)
     with torch.no_grad():
@@ -31,10 +31,16 @@ def played():
             net.far.worth.copy_(torch.from_numpy(worths("exp1.5", 8)))
             for p in net.parameters():
                 p.add_((torch.randn(p.shape) * 0.03).to(p))
+    return play, shop
+
+
+@pytest.fixture(scope="module")
+def played(nets):
+    """它们打目标分很低的局：每局的动作记录。"""
+    play, shop = nets
     crew = Crew(5, 8, 4)
     crew.start([(r, RICH, EASY) for r in ROOTS])
-    with torch.no_grad():
-        drive(play, shop, crew, lambda x, _: shop(x).logp.argmax(1), lambda x, _: decide(x, play).greedy())
+    drive(play, shop, crew, lambda x, _: shop(x).logp.argmax(1), lambda x, _: decide(x, play).greedy())
     logs = crew.logs()
     crew.close()
     return [logs[i] for i in range(len(ROOTS))]
@@ -105,28 +111,63 @@ def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
 
 
 def test_withholding_resumes_where_it_stopped(tmp_path, monkeypatch):
-    """一样样拿走：打到一半断了，打完的已经存下；再跑一遍只补没打的，每种都对得上自己那一份。"""
+    """一样样拿走：打到一半断了，打完的已经存下；再跑一遍只补没打的。从没见过那样东西的局，成绩就是照常打的那一份。"""
+    n, rng, logs = 12, random.Random(1), []
+    monkeypatch.setattr(A, "Env", lambda root, *_: Env(root, RICH, EASY))
+    for g, root in enumerate(A.rounds.openings()[:n]):  # 目标分很低的局，随便走几步，长短不一
+        env, log = Env(int(root), RICH, EASY), []
+        while (legal := env.legal_actions()) and len(log) < 10 * g:
+            log.append(rng.choice(legal))
+            env.step(log[-1])
+        logs.append(log)
     np.savez(tmp_path / "exam.npz", runs=np.array(["r"]))
     monkeypatch.setattr(A, "OUT", tmp_path)
     monkeypatch.setattr(A, "pair", lambda run: None)
     monkeypatch.setattr(A, "goods", lambda run: Stock(6))
+    monkeypatch.setattr(A, "usual", lambda name, games: (logs, np.arange(n)))
     monkeypatch.setattr(A.rounds, "path", lambda name: tmp_path / "exam.npz")
-    calls, size = [], lambda k: len(Stock(6, ",".join(A.WITHOUT[k])).ban)
+    calls, size = [], lambda k: len(Stock(5, ",".join(A.WITHOUT[k])).ban)
 
-    def play(nets, jobs, stock):
+    def play(nets, jobs, stock, block):
+        assert stock == 5
         calls.append(len(jobs))
-        if len(calls) == 3:
+        if len(calls) == 2:
             raise KeyboardInterrupt
-        return np.array([len(j[4].ban) for j in jobs])
+        return np.array([1000 * len(j[0][4].ban) + len(j[1]) for j in jobs])  # 不给几样，从第几步接着打
 
     monkeypatch.setattr(A, "play", play)
     with pytest.raises(KeyboardInterrupt):
-        A.without("z", games=3)
-    assert len(np.load(tmp_path / "without-z.npz")["cases"]) == 4
-    A.without("z", games=3)
+        A.without("z", games=n)
+    assert len(np.load(tmp_path / "without-z.npz")["cases"]) == 3
+    A.without("z", games=n)
     z, names = np.load(tmp_path / "without-z.npz"), [k for k in A.WITHOUT if k != "照常"]
-    assert z["cases"].tolist() == names and z["stage"].tolist() == [[size(k)] * 3 for k in names]
-    assert sum(calls) == 3 * (len(names) + 2)  # 只有断掉的那两种多打了一次
+    first = np.array([A.meets(((int(r), None, 1.0), log, 5)) for r, log in zip(A.rounds.openings()[:n], logs)])[:, 1:]
+    assert z["cases"].tolist() == names and (first < 0).any() and (first > 0).any()
+    assert (z["stage"] == [np.where(first[:, i] < 0, np.arange(n), 1000 * size(k) + first[:, i]) for i, k in enumerate(names)]).all()
+    assert sum(calls) == (first >= 0).sum() + calls[1]  # 只有断掉的那一批多打了一次
+    A.without("z", games=n)
+    assert len(calls) == 1 + -(-len(names) // 3)  # 都打过了就不再打
+
+
+def test_going_on_from_the_first_offer_is_the_same_game(nets):
+    """从第一次见到那样东西的地方接着打，和从头打，每一局走到的地方都一样。"""
+    starts = [(r, RICH, EASY) for r in range(7_640, 7_652)]
+    crew = Crew(5, 8, 4)
+    crew.start([(*s, 0, Stock(5)) for s in starts])
+    drive(*nets, crew, lambda x, _: nets[1](x).logp.argmax(1), lambda x, _: decide(x, nets[0]).greedy())
+    logs, done = crew.logs(), crew.results()
+    crew.close()
+    logs, stage = [logs[i] for i in range(len(starts))], np.array([done[i]["stage"] for i in range(len(starts))])
+    first, later, changed = np.array([A.meets((s, log, 5)) for s, log in zip(starts, logs)]), 0, 0
+    for k in ("标准包", "力量", "四张改花色的牌"):
+        at, ban = first[:, [*A.WITHOUT].index(k)], A.WITHOUT[k]
+        whole = A.play(nets, [(*s, 0, Stock(5, ",".join(ban))) for s in starts], 5, workers=4)
+        those, jobs = A.onward(starts, logs, at, 5, ban)
+        some = stage.copy()
+        some[those] = A.play(nets, jobs, 5, workers=4)
+        assert (some == whole).all()
+        later, changed = later + (at > 20).sum(), changed + (whole != stage).sum()
+    assert later > 5 and changed > 3  # 真的有不少是从半路接着打的，也真的打得不一样了
 
 
 def test_withheld_things_are_never_offered():

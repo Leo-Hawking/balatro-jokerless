@@ -29,8 +29,9 @@ from ..ante_two import DATA
 from ..crew import Crew, drive
 from ..encoding import CODE, NEED, C, H, table
 from ..replay import goods
-from ..runner import PLANET_HAND, Stock
+from ..runner import PLANET_HAND, SKIPS, Stock
 from ..schools import pair
+from ..shopnet import PENDING, allowed, barred
 from ..tarot import decide
 from .confirm_plans import play_out
 
@@ -226,21 +227,62 @@ def play(nets, jobs, stock, workers=8, block=8192):
     return np.array(out)
 
 
+def usual(name, games=GAMES):
+    """关着“拆包时用手里的牌”照常打：每局的动作记录、走到哪里。版本本来就不会用它的，就是考过的那一份；会用的另打一遍，存下来。"""
+    runs, f = np.load(rounds.path(name))["runs"].tolist(), OUT / f"usual-{name}.pkl.gz"
+    if goods(runs[0]) <= SKIPS:
+        return pickle.loads(gzip.decompress(rounds.path(name, tail="-logs.pkl.gz").read_bytes()))[:games], rounds.stage(name)[:games]
+    if not f.exists():
+        OUT.mkdir(exist_ok=True)
+        logs, stage, _ = play_out(runs[0], 0, rounds.openings()[:games], workers=8, most=SKIPS, nets=pair(runs[0] if len(runs) == 1 else runs))
+        f.write_bytes(gzip.compress(pickle.dumps((logs, stage)), 4))
+    return pickle.loads(gzip.decompress(f.read_bytes()))
+
+
+def meets(job):
+    """一局里，WITHOUT 的每一种第一次摆在选项里是第几步，没出现过是 -1。job 是 (Env 的参数, 动作记录, 商店开放到哪一档)。"""
+    start, log, level = job
+    env, bans, first = Env(*start), [frozenset(x) for x in WITHOUT.values()], [-1] * len(WITHOUT)
+    for i, a in enumerate(log):
+        o = env.observe()
+        if o["phase"] != "hand":
+            slots = allowed(o, env, level, PENDING)
+            for k, ban in enumerate(bans):
+                if first[k] < 0 and barred(slots, o, ban) != slots:
+                    first[k] = i
+        env.step(a)
+    return first
+
+
+def onward(starts, logs, first, stock, ban):
+    """从第一次见到那样东西的地方接着打，那之前和照常打一步不差。返回哪几局要打，和 play 的 jobs。"""
+    those = np.flatnonzero(first >= 0)
+    return those, [((*starts[i], 0, Stock(int(stock), ",".join(ban))), logs[i][: first[i]], None, None) for i in those]
+
+
 def without(name, games=GAMES, only=None):
-    """同一批开局，每种拿走一样东西各打一遍，两种混在一起打，省时间。打完两种就存一次，断了重跑会接着打。照常打的那一份已经考过，不重打。"""
-    runs, begun, f = np.load(rounds.path(name))["runs"].tolist(), time.time(), OUT / f"without-{name}.npz"
-    done = {}
+    """同一批开局，每种拿走一样东西各打一遍。都关着“拆包时用手里的牌”打，快一倍，和 usual 比。从没见过那样东西的局不用打。
+    三种一批，打完一批存一次，断了重跑会接着打。"""
+    begun, f, done = time.time(), OUT / f"without-{name}.npz", {}
+    runs, roots, (logs, stage) = np.load(rounds.path(name))["runs"].tolist(), rounds.openings()[:games], usual(name, games)
     if f.exists():
         with np.load(f) as z:
             done = dict(zip(z["cases"].tolist(), z["stage"]))
     todo = [k for k in WITHOUT if k != "照常" and k not in done and (only is None or k in only)]
+    if not todo:
+        return
     OUT.mkdir(exist_ok=True)
-    roots, stock, nets = rounds.openings()[:games], goods(runs[0]), pair(runs[0] if len(runs) == 1 else runs)
-    for some in itertools.batched(todo, 2):
-        end = play(nets, [(r, None, 1.0, 0, Stock(int(stock), ",".join(WITHOUT[k]))) for k in some for r in roots], stock)
-        done |= dict(zip(some, end.reshape(len(some), games)))
+    stock, nets, starts = min(int(goods(runs[0])), SKIPS), pair(runs[0] if len(runs) == 1 else runs), [(int(r), None, 1.0) for r in roots]
+    with multiprocessing.get_context("fork").Pool(12) as pool:
+        first = np.array(pool.map(meets, zip(starts, logs, [stock] * games), chunksize=32))
+    for some in itertools.batched(todo, 3):
+        parts = [onward(starts, logs, first[:, [*WITHOUT].index(k)], stock, WITHOUT[k]) for k in some]
+        end = iter(play(nets, [j for _, jobs in parts for j in jobs], stock, block=3 * GAMES))
+        for k, (those, _) in zip(some, parts):
+            done[k] = stage.copy()
+            done[k][those] = [next(end) for _ in those]
         np.savez_compressed(f, cases=np.array([*done]), stage=np.array([*done.values()]))
-        print(f"{name}：没有" + "，没有".join(f"{k} {(done[k] == 24).mean():.2%}" for k in some) + f"，{time.time() - begun:.0f} 秒", flush=True)
+        print(f"{name}：照常 {(stage == 24).mean():.2%}，" + "，".join(f"没有{k} {(done[k] == 24).mean():.2%}" for k in some) + f"，{time.time() - begun:.0f} 秒", flush=True)
 
 
 # ---------------------------------------------------------------- 四、一路上每个阶段，和出牌、商店各占多少
@@ -488,13 +530,15 @@ def misses(name, since=3):
 
 
 def taken(name):
-    """拿走一样东西：[(名目, 通关率, (通关变了几个百分点, 误差), (少过几个底注, 误差))]，掉得最多的在前。"""
+    """拿走一样东西：[(名目, 通关率, (通关变了几个百分点, 误差), (多过几个底注, 误差))]，掉得最多的在前。会“拆包时用手里的牌”的版本，关掉它也算一样。"""
     f = OUT / f"without-{name}.npz"
     if not f.exists():
         return []
     z = np.load(f)
-    base = rounds.stage(name)[: z["stage"].shape[1]]
-    rows = [(str(k), float((s == 24).mean()), rounds.versus(s == 24, base == 24), rounds.versus(s // 3, base // 3, 1)) for k, s in zip(z["cases"], z["stage"])]
+    base = usual(name)[1][: z["stage"].shape[1]]
+    full = rounds.stage(name)[: len(base)]
+    row = lambda k, s, b: (k, float((s == 24).mean()), rounds.versus(s == 24, b == 24), rounds.versus(s // 3, b // 3, 1))
+    rows = [row(str(k), s, base) for k, s in zip(z["cases"], z["stage"])] + ([row("拆包时用手里的牌", base, full)] if (base != full).any() else [])
     return sorted(rows, key=lambda r: r[2][0])
 
 

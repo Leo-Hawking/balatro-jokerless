@@ -154,7 +154,7 @@ class Squad:
 
 
 def begin(x, goods=0):
-    """开一局。x 是 Env 的参数，后面可以再加指定的打法、商店开放到第几档；或者 (这几样, 走过的动作, 种子, 下一步)：先照着走到那个局面，按种子重抽还没看到的牌，
+    """开一局。x 是 Env 的参数，后面可以再加指定的打法、商店开放到第几档；或者 (这几样, 走过的动作, 种子, 下一步)：先照着走到那个局面，按种子重抽还没看到的牌（种子是 None 就不重抽，后面和原来那局一样），
     再走这一步（None 是停在那里）。后面还可以加两样：这个底注的 Boss 换成哪个（空的是不换）、打过第几底注就停（0 是打到底，见 Game.until）。"""
     plan = lambda start: start[3] if len(start) > 3 else 0
     if isinstance(x[0], int | str):  # 字符串是原版的种子
@@ -164,7 +164,8 @@ def begin(x, goods=0):
         env.step(action)
     if boss:
         env.set_boss(boss)
-    env.resample_hidden(x[2])
+    if x[2] is not None:
+        env.resample_hidden(x[2])
     before = env.observe()
     if x[3]:
         env.step(x[3])

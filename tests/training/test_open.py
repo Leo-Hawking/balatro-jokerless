@@ -249,13 +249,13 @@ def test_the_lesson_only_touches_what_it_should(net, walks):
             ticket = any(a and a[0] == "buy_voucher" and o["shop_vouchers"][a[1]][0] == OBSERVATORY for a in row)
             hold, mine = [k for k, a in enumerate(row) if a and a[0] == "buy_card" and star(a)], [k for k in (*USE_AT, *SELL_AT) if star(row[k])]
             if eye and hold and not ticket:
-                assert want[i, hold].sum() == pytest.approx(onelearn.KEEP, abs=0.01)
+                assert want[i, hold].sum().item() == pytest.approx(onelearn.KEEP, abs=0.01)
                 kept += 1
             if eye and mine:
                 assert want[i, mine].sum() <= onelearn.HELD_BACK + 1e-4
                 told["mine"] += 1
             if not eye and new[i].any() and not ticket:
-                assert want[i, new[i]].sum() == pytest.approx(onelearn.NEW, abs=1e-3)
+                assert want[i, new[i]].sum().item() == pytest.approx(onelearn.NEW, abs=1e-3)
                 assert torch.allclose(want[i, ~new[i]] / (1 - onelearn.NEW), logp[i, ~new[i]].exp().float(), atol=1e-4)
                 told["new"] += 1
         assert told["mine"] > 5 and kept > 5 if eye else told["new"] > 100

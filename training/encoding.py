@@ -184,7 +184,7 @@ class Raw(NamedTuple):
     """一批出牌局面的紧凑记录。"""
 
     cards: Tensor  # n × (手牌 + 没见过的 N_DECK 格 + 弃牌堆 N_DECK 格)。手牌平时 8 格，这一批里有更多的就是 12 格
-    nums: Tensor  # n × (NUMS + 各牌型等级 + 各牌型本盲还能不能得分 + 槽位里每种塔罗牌的张数 + 买下的优惠券 + 指定的打法)
+    nums: Tensor  # n × (NUMS + 各牌型等级 + 各牌型本盲还能不能得分（能的写倍率另外乘几，没有天文台就是 1） + 槽位里每种塔罗牌的张数 + 买下的优惠券 + 指定的打法)
     maybe: Tensor | None = None  # n × N_GUESS × 手牌格数，每种猜法里手里第 1、2……张暗牌是什么，没有的填 -1。不给就当作完全不知道
 
 
@@ -199,9 +199,15 @@ T = {t: i for i, t in enumerate(TAROTS)}
 HELD = slice(OPEN.stop, OPEN.stop + len(TAROTS))
 TICKETS = [v["key"] for v in table("vouchers")]
 OWNED = slice(HELD.stop, HELD.stop + len(TICKETS))  # 已经买下的优惠券
+OBSERVATORY, STAR_POWER = "v_observatory", next(v["config"]["extra"] for v in table("vouchers") if v["key"] == "v_observatory")  # 天文台：槽位里每留一张星球牌，打它那种牌型时倍率乘几
 PLAN, N_PLANS = OWNED.stop, 4  # 这局指定的打法，见 plans.py，0 是照常打
-_PLANETS = {p["key"] for p in table("planets")}
+_PLANETS = {p["key"]: H[p["config"]["hand_type"]] for p in table("planets")}
 N_USE = 2  # 一次最多考虑手里的两种塔罗牌（槽位只有 2 个）
+# 出牌和商店合成一个网络时（onenet.py），nums 后面再接三段：每个槽位里是什么（见 onenet.slot_facts），最近用过哪张（KEYS 的编号加 1），和商店网络一样的全局输入
+N_HOLD, SLOT_F = 3, 6  # 最多几个槽位（水晶球加到 3 个），每个槽位记几个数
+KEYS = [*TAROTS, *(p["key"] for p in table("planets"))]
+HOLD = slice(PLAN + 1, PLAN + 1 + N_HOLD * SLOT_F)
+LAST_USED, OUTLOOK = HOLD.stop, slice(HOLD.stop + 1, None)
 USE_F = len(TAROTS) + 5
 
 
@@ -228,6 +234,10 @@ def digits(obs):
             o["consumable_slots"] - len(o["consumables"]),
             *o["levels"].values(), *(locked in (None, h) and h not in used for h in HANDS), *map(held.count, TAROTS), *(v in o["vouchers"] for v in TICKETS), o.get("plan", 0),
         )  # fmt: skip
+        if OBSERVATORY in o["vouchers"]:
+            for k, _ in o["consumables"]:
+                if k in _PLANETS:
+                    nums[j, OPEN.start + _PLANETS[k]] *= STAR_POWER
     return cards, nums, maybe
 
 
@@ -277,6 +287,7 @@ class Rule(NamedTuple):
     open: Tensor  # n × 12，还能得分的牌型（The Mouth、The Eye）
     five: Tensor  # n，必须出满五张（The Psychic）
     hook: Tensor  # n，出牌后随机弃 2 张
+    times: Tensor  # n × 12，最后倍率再乘几：天文台加上槽位里留着的星球牌，平时是 1
 
 
 def at_boss(raw, key):
@@ -290,7 +301,7 @@ def rules(raw) -> Rule:
     flint, half = at_boss(raw, "bl_flint")[:, None], lambda x: (x * 0.5 + 0.5).floor()
     return Rule(
         torch.where(flint, half(chips), chips), torch.where(flint, half(mult).clamp(min=1), mult),
-        raw.nums[:, OPEN] > 0, at_boss(raw, "bl_psychic"), at_boss(raw, "bl_hook"),
+        raw.nums[:, OPEN] > 0, at_boss(raw, "bl_psychic"), at_boss(raw, "bl_hook"), raw.nums[:, OPEN].clamp(min=1),
     )  # fmt: skip
 
 
@@ -353,8 +364,8 @@ def preview(hand, n_hand, rule) -> Preview:
     mean = mean * torch.where(hook, torch.where(m > 2, steel * pairs_left, 1.0), steel)
     sure = sure * torch.where(hook, 1.0, steel)
 
-    ok = rule.open.gather(1, kind) & (FIVE | ~rule.five[:, None])
-    total = lambda x: torch.where(ok, (chips * x + 1e-3).floor(), 0.0)  # 加一点点，免得 0.1 这类数的舍入误差少算 1 分
+    ok, times = rule.open.gather(1, kind) & (FIVE | ~rule.five[:, None]), rule.times.gather(1, kind)
+    total = lambda x: torch.where(ok, (chips * (x * times) + 1e-3).floor(), 0.0)  # 加一点点，免得 0.1 这类数的舍入误差少算 1 分
     return Preview(total(mean), total(sure), kind, scoring.sum(-1), scoring)
 
 
@@ -413,7 +424,7 @@ def potentials(hand, unseen, rule, size, n_hand, n_deck, n_unseen, three):
     k = (drawn + (keep * (hand == HIDDEN)[:, None]).sum(-1)).long()
     N = n_unseen.long()[:, None, None]
     k3, rank_chips = k[..., None], const(CHIPS)
-    est = lambda name, points: (rule.chips[:, H[name], None, None] + points) * rule.mult[:, H[name], None, None]
+    est = lambda name, points: (rule.chips[:, H[name], None, None] + points) * (rule.mult * rule.times)[:, H[name], None, None]
 
     # 同花：某个花色凑够 5 张
     need = (5 - kept_suits).clamp(0, 5)
@@ -648,6 +659,8 @@ def compiled(f, chunks=CHUNKS):
             part = [v[at : at + size] for v in x if v is not None]
             if (short := size - len(part[0])) > 0:
                 part = [torch.cat([v, v[:1].expand(short, *v.shape[1:])]) for v in part]
+            else:  # 切片要复制一份。编译缓存的键里有“所在的整块显存多大”，不复制的话，换个进程几乎总是对不上，又要重新编译几分钟
+                part = [v.clone() for v in part]
             parts.append(quick(type(x)(*part), *rest))
             at += size
         return tree_map(lambda *xs: xs[0] if xs[0] is None else torch.cat(xs)[:n] if len(xs) > 1 else xs[0][:n], *parts)

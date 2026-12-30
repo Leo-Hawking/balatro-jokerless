@@ -58,16 +58,20 @@ BUILDS = {"b0": b0, "b1": b1, "value": by_value}
 
 
 class Stock(int):
-    """商店开放到哪一档（就是一个整数），另外记着哪几样不给买、不给拿、不给做：逗号分开的名字，比如 "c_saturn"、"reroll"，见 shopnet.called。"""
+    """商店开放到哪一档（就是一个整数），另外记着哪几样不给买、不给拿、不给做：逗号分开的名字，比如 "c_saturn"、"reroll"，见 shopnet.called。
+    one：出牌和商店是同一个网络（onenet.py）。那时槽位里的每张牌，不管在哪里、是不是星球牌，留着、用掉还是卖掉都由它决定。"""
 
-    def __new__(cls, level, ban=""):
+    def __new__(cls, level, ban="", one=False):
         self = super().__new__(cls, level)
-        self.ban = frozenset(ban.split(",")) - {""}
+        self.ban, self.one = frozenset(ban.split(",")) - {""}, bool(one)
         return self
 
 
-VOUCHERS, SKIPS, HANDY = 4, 5, 6  # goods 到 4：优惠券、星球牌用掉还是卖掉、重抽 Boss 都由商店网络决定；到 5：每个小盲、大盲打还是跳也由它决定；
-# 到 6：拆塔罗包、幻灵包时，手里的消耗牌也能当场用掉，要选目标的用在发出来的牌上
+USE, SELL = 10, 20  # 合成一个网络时，盲注里动作的 kind：USE + i 是用掉第 i 个槽位里的牌，SELL + i 是卖掉。0、1 照旧是出牌、弃牌
+
+
+VOUCHERS, SKIPS, HANDY, FREE = 4, 5, 6, 7  # goods 到 4：优惠券、星球牌用掉还是卖掉、重抽 Boss 都由商店网络决定；到 5：每个小盲、大盲打还是跳也由它决定；
+# 到 6：拆塔罗包、幻灵包时，手里的消耗牌也能当场用掉，要选目标的用在发出来的牌上；到 7：引擎允许的动作全部放开，见 shopnet.unrestricted，只有合成一个的网络用
 
 
 JUGGLE = next(t["config"]["h_size"] for t in table("tags") if t["key"] == "tag_juggle")  # 杂耍标签让下一个盲注多几张手牌
@@ -79,13 +83,13 @@ def roomy(obs, more):
 
 
 def doors(obs, env, goods):
-    """选盲注时能做什么：打、跳过拿标签、花钱重抽 Boss。只能打的时候就一项。杂耍标签拿多了手牌会超过网络看得下的张数，那时才不让跳。"""
+    """选盲注时能做什么：打、跳过拿标签、花钱重抽 Boss（全部放开以后，选小盲、大盲时就能重抽）。只能打的时候就一项。杂耍标签拿多了手牌会超过网络看得下的张数，那时才不让跳。"""
     out = [("play_blind",)]
     if goods >= SKIPS and obs["next_blind"] != "Boss":
         double = sum(k == "tag_double" for k, _ in obs["tags"])  # 双倍标签会把下一个拿到的标签再抄一份
         if obs["skip_tags"][("Small", "Big").index(obs["next_blind"])] != "tag_juggle" or roomy(obs, JUGGLE * (1 + double)):
             out.append(("skip_blind",))
-    if goods >= VOUCHERS and obs["next_blind"] == "Boss" and {"v_directors_cut", "v_retcon"} & set(obs["vouchers"]) and ("reroll_boss",) in env.legal_actions():
+    if goods >= VOUCHERS and (goods >= FREE or obs["next_blind"] == "Boss") and {"v_directors_cut", "v_retcon"} & set(obs["vouchers"]) and ("reroll_boss",) in env.legal_actions():
         out.append(("reroll_boss",))
     return out
 
@@ -112,7 +116,8 @@ class Game:
         if kind == "open_pack":
             kind = obs["shop_packs"][action[1]][0].split("_")[1]
         elif kind in ("buy_and_use", "buy_card"):
-            kind = "planet" if obs["shop"][action[1]][0] in PLANET_HAND else "tarot"
+            item = obs["shop"][action[1]][0]
+            kind = "card" if isinstance(item, tuple) else ("planet" if kind == "buy_and_use" else "hold_planet") if item in PLANET_HAND else "tarot"
         elif kind == "buy_voucher":
             self.count[obs["shop_vouchers"][action[1]][0]] += 1
         elif kind == "sell" and obs["consumables"][action[1]][0] in PLANET_HAND:
@@ -128,14 +133,14 @@ class Game:
                 obs = None
                 break
             planet = next((i for i, (k, _) in enumerate(obs["consumables"]) if k in PLANET_HAND), None)
-            if planet is not None and not (self.goods >= VOUCHERS and obs["phase"] != "hand" and obs["phase"] != "blind_select"):
+            if planet is not None and not getattr(self.goods, "one", False) and not (self.goods >= VOUCHERS and obs["phase"] != "hand" and obs["phase"] != "blind_select"):
                 self._do(("use", planet, None))
             elif obs["phase"] == "hand":
                 break
             elif obs["phase"] == "blind_select":
                 if self.watch:
                     self.watch(self, obs)
-                if self.build is None and len(doors(obs, self.env, self.goods)) > 1:
+                if self.build is None and (len(doors(obs, self.env, self.goods)) > 1 or self.goods >= FREE and obs["consumables"]):
                     break
                 self._do(("skip_blind",) if self.skip and obs["next_blind"] != "Boss" and self.skip(obs) else ("play_blind",))
             elif self.build is None:
@@ -156,8 +161,16 @@ class Game:
         self._advance()
 
     def play(self, task, kind, sub):
-        """kind：0 出牌、1 弃牌，sub 是 PICKS 的下标；2、3 用掉手里第几种塔罗牌，sub 是 AIMS 的下标。
+        """kind：0 出牌、1 弃牌，sub 是 PICKS 的下标；2、3 用掉手里第几种塔罗牌，sub 是 AIMS 的下标；USE + i、SELL + i 见上面，不用选目标的 sub 是 -1。
         返回（奖励，任务是否结束，是否打过当前盲注）。"""
+        if kind >= USE:
+            sell, i = kind >= SELL, kind % USE
+            planet = self.obs["consumables"][i][0] in PLANET_HAND
+            self.count[("sell_planet" if planet else "sell") if sell else "used_planet" if planet else "used"] += 1
+            self.count["sold_in_blind"] += sell
+            self._do(("sell", i) if sell else ("use", i, AIMS[sub] if sub >= 0 else None))
+            self._advance()
+            return 0.0, self.obs is None, False
         if kind >= 2:
             held = [k for k, _ in self.obs["consumables"]]
             key = sorted({T[k] for k in held if k in AIMED})[:N_USE][kind - 2]

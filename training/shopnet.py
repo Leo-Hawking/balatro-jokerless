@@ -4,6 +4,7 @@
 没有告诉它哪种星球、哪张塔罗牌更值钱，也没有存钱或买东西的奖励，全靠最后有没有打过 Boss 自己学。
 goods 是商店里开放到哪一类：0 只有星球牌，1 加上塔罗牌，2 再加上标准包（里面是游戏牌），3 再加上幻灵包，
 4 再加上优惠券、槽位里的星球牌用掉还是卖掉、重抽 Boss，5 再加上跳过盲注，6 再加上拆塔罗包、幻灵包时用手里的消耗牌。列数少的旧策略补 0 后，原有选项之间的比例不变。
+7 是引擎允许的动作全部放开，只有合成一个的网络用，见 unrestricted。
 """
 
 import math
@@ -19,21 +20,24 @@ from .encoding import BOSS, BOSS_KINDS, CARDS as LOOKS, CODE, DEVICE, N_DECK, N_
 from .models import Foresight, Mix, View, zoomed
 from .plans import built
 from .plans import whole as everything
-from .runner import HANDY, PLANET_HAND, VOUCHERS, doors, roomy
-from .spectral import CHOSEN, GHOSTS, GROW, RANDOM, SPECTRAL, aim_ghosts, dealt
+from .runner import FREE, HANDY, PLANET_HAND, VOUCHERS, doors, roomy
+from .spectral import CHOSEN, GHOSTS, GROW, RANDOM, SHELF_AT, SPECTRAL, aim_ghosts, dealt, to_try
 from .tarot import AIMED, AIMS, EFFECT, USELESS, search
 
 N_SHELF, N_PACKS, N_PICKS = 4, 2, 5
 # 商店：即买即用 4 格、卡包 2 格、刷新、离店，然后是买下留着 4 格、用掉槽位里的 2 格、卖掉 2 格，最后是槽位第 3 格的用掉和卖掉、优惠券 2 格。
-# 拆包：前 5 格是包里的牌，第 6 格是不要了，“用掉槽位里的”那 3 格也在塔罗包、幻灵包里开放（goods 到 HANDY）。选盲注：前 3 格是打、跳过、重抽 Boss
+# 拆包：前 5 格是包里的牌，第 6 格是不要了，“用掉槽位里的”那 3 格也在塔罗包、幻灵包里开放（goods 到 HANDY）。选盲注：前 3 格是打、跳过、重抽 Boss。
+# goods 到 FREE 以后，用掉、卖掉槽位里的牌在哪里都行，占的格子不变
 BUY_AT, USE_AT, SELL_AT, TICKET_AT = (8, 9, 10, 11), (12, 13, 16), (14, 15, 17), (18, 19)
 N_CHOICES = 20
+assert BUY_AT[0] == SHELF_AT
 KINDS = {"buy_and_use": 0, "open_pack": 1, "reroll": 2, "leave_shop": 3, "pick": 4}
 NEW_KINDS = {"buy_card": 0, "use": 1, "sell": 2, "skip_pack": 3}
 LAST_KINDS = {"buy_voucher": 0, "play_blind": 1, "skip_blind": 2, "reroll_boss": 3}
 TAGS = [t["key"] for t in table("tags")]
-# 不给买的优惠券：空白券没有用；魔术戏法、错觉让货架上出现游戏牌，欧米伽球让塔罗包里出现幻灵牌，天文台要留着星球牌不用，这几样还没教网络看
+# goods 到 FREE 以前不给买的优惠券：空白券没有用；魔术戏法、错觉让货架上出现游戏牌，欧米伽球让塔罗包里出现幻灵牌，天文台要留着星球牌不用，这几样那时还没教网络看
 CLOSED = ("v_blank", "v_antimatter", "v_magic_trick", "v_illusion", "v_omen_globe", "v_observatory")
+POINTLESS = ("v_blank", "v_antimatter", *USELESS)  # 全部放开以后仍然不给的：买了、用了都没有任何效果。空白、反物质两张优惠券，三张要靠小丑牌的塔罗牌（已经在槽位里的可以卖）
 BIGGER = ("v_paint_brush", "v_palette")  # 手牌上限加 1，最多加到网络看得下的张数
 PACKS = {p["key"]: (p["config"]["extra"], p["config"]["choose"]) for p in table("boosters") if p["kind"] == "Celestial"}  # 几张、选几张
 ARCANA = {p["key"]: (p["config"]["extra"], p["config"]["choose"]) for p in table("boosters") if p["kind"] == "Arcana"}
@@ -47,15 +51,18 @@ OLD_ITEM_F = len(KINDS) + len(HANDS) + 1 + 6
 OLD_GLOB_F = 2 * len(HANDS) + 3 + 8 + len(BOSS_KINDS) + 6 + 3
 BOSS_COL = 2 * len(HANDS) + 2  # 下一个盲注是 Boss
 ANTE_COLS = slice(2 * len(HANDS) + 3, 2 * len(HANDS) + 3 + 8)  # 现在是第几底注
+AWAY_COL = OLD_GLOB_F - 5  # 不在店里：在拆包，或者在选盲注
 FRESH = OLD_ITEM_F  # 这一列标出加塔罗牌时加的选项
 MID_ITEM_F = OLD_ITEM_F + 1 + len(NEW_KINDS) + len(TAROTS) + 5
 LATE_ITEM_F = MID_ITEM_F + 2 + 13 + len(ENHANCEMENTS) + len(EDITIONS) + len(SEALS) + 4 + 2 + 4
 GHOST_ITEM_F = LATE_ITEM_F + 1 + len(GHOSTS) + 1
 ITEM_F = GHOST_ITEM_F + len(LAST_KINDS) + len(TICKETS) + len(TAGS)
 LAST = slice(GHOST_ITEM_F, GHOST_ITEM_F + len(LAST_KINDS))  # 加优惠券时加的几种选项
+TICKET_COLS = slice(LAST.stop, LAST.stop + len(TICKETS))  # 买的是哪张优惠券
 MID_GLOB_F = OLD_GLOB_F + 2 * len(TAROTS) + 1 + len(_PLANETS) + 4 + 13 + len(ENHANCEMENTS) + 1
 LATE_GLOB_F = MID_GLOB_F + 1 + len(EDITIONS) + len(SEALS)
 GHOST_GLOB_F = LATE_GLOB_F + 4
+OWNED_COLS, DOOR_COL = slice(GHOST_GLOB_F, GHOST_GLOB_F + len(TICKETS)), GHOST_GLOB_F + len(TICKETS) + len(TAGS) + 4  # 已经买下的优惠券；在选盲注
 PLAN_COLS = slice(GHOST_GLOB_F + len(TICKETS) + len(TAGS) + 8, GHOST_GLOB_F + len(TICKETS) + len(TAGS) + 8 + N_PLANS - 1)  # 指定的是哪种打法，照常打全是 0
 OFFER_COLS = slice(PLAN_COLS.stop, PLAN_COLS.stop + 2 * (len(TAGS) + len(HANDS)))  # 本底注小盲、大盲跳过能拿哪张标签，轨道标签给哪种牌型升级
 GLOB_F = OFFER_COLS.stop
@@ -76,7 +83,7 @@ class Visit(NamedTuple):
 
 def choices(obs, env, goods=0, aims=()):
     """allowed 里去掉这次训练不给的东西（见 runner.Stock）。"""
-    return barred(allowed(obs, env, goods, aims), obs, getattr(goods, "ban", ()))
+    return barred(unrestricted(obs, env, goods) if goods >= FREE else allowed(obs, env, goods, aims), obs, getattr(goods, "ban", ()))
 
 
 def barred(slots, obs, ban):
@@ -93,6 +100,41 @@ def called(action, obs):
         return action[0]
     item = obs[zone][action[1]]
     return item if isinstance(item, str) else item[4] if action[0] == "pick" else item[0]
+
+
+def unrestricted(obs, env, goods):
+    """引擎允许的动作全部给出，各占固定的格子（goods 到 FREE）。要选目标的牌，目标由 crew.priced 往后看一步再补上。
+
+    只少两类。没有任何效果的（POINTLESS）。网络看不下的：牌组超过 FULL_DECK 张，手牌上限超过 WIDE 张；
+    同时摆着三张以上优惠券时先看前两张，买掉一张就看到下一张（14 万家店里遇到过 2 次）。"""
+    slots, size, tickets = [None] * N_CHOICES, sum(len(obs[zone]) for zone in ("hand", "unseen", "discard")), iter(TICKET_AT)
+    useful = lambda key: key not in POINTLESS and size + (1 if isinstance(key, tuple) else GROW.get(key, 0)) <= FULL_DECK
+    for a in doors(obs, env, goods) if obs["phase"] == "blind_select" else ():
+        slots[LAST_KINDS[a[0]] - 1] = a
+    seen = set()
+    for a in env.legal_actions():
+        if a[:2] in seen:  # 同一张牌换个目标，只占一格
+            continue
+        seen.add(a[:2])
+        kind, i = (*a, None)[:2]
+        if kind == "sell":
+            slots[SELL_AT[i]] = a
+        elif kind == "use" and useful(obs["consumables"][i][0]):
+            slots[USE_AT[i]] = ("use", i, None)
+        elif kind == "pick" and useful(obs["pack"][i]):
+            slots[i] = ("pick", i, None)
+        elif kind == "skip_pack":
+            slots[N_PICKS] = a
+        elif kind in ("buy_and_use", "buy_card") and useful(obs["shop"][i][0]):
+            slots[i if kind == "buy_and_use" else BUY_AT[i]] = a
+        elif kind == "open_pack" and (size < FULL_DECK or obs["shop_packs"][i][0] not in STANDARD):
+            slots[N_SHELF + i] = a
+        elif kind in ("reroll", "leave_shop"):
+            slots[N_SHELF + N_PACKS + (kind == "leave_shop")] = a
+        elif kind == "buy_voucher" and (key := obs["shop_vouchers"][i][0]) not in POINTLESS and (key not in BIGGER or roomy(obs, 1)):
+            if (at := next(tickets, None)) is not None:
+                slots[at] = a
+    return slots
 
 
 def allowed(obs, env, goods=0, aims=()):
@@ -188,6 +230,38 @@ def _fixed(kind, key):
     ], np.float32)  # fmt: skip
 
 
+def by_count(suits):
+    """每种花色按张数排第几多，一样多的按花色的次序。"""
+    return [sum(n > m or (n == m and i < k) for i, n in enumerate(suits)) for k, m in enumerate(suits)]
+
+
+def outlook(o, suits, ranks, marks, trims, size):
+    """一个局面的全局输入，GLOB_F 个数，后面五项是 decks 的一行。合成一个网络时，盲注里也用这一份（onenet.digits），所以两边看到的东西含义完全一样。"""
+    money, up = o["dollars"], [level - 1 for level in o["levels"].values()]
+    f = up[H["Flush"]]
+    flush = (_FLUSH["s_chips"] + _FLUSH["l_chips"] * f + 40) * (_FLUSH["s_mult"] + _FLUSH["l_mult"] * f)  # 一手同花大约多少分
+    held, (boss, boss_suit), place = [k for k, _ in o["consumables"]], BOSS[o["blinds"][2]], by_count(suits)
+    return [
+        *(u / 3 for u in up), *(min(n / 10, 2) for n in o["times_played"].values()),
+        *_one_hot(SLOTS[o["next_blind"]], 3), *_one_hot(min(max(o["ante"], 1), 8) - 1, 8), *_one_hot(boss, len(BOSS_KINDS)),
+        money / 25, min(max(money, 0) // 5, 5) / 5, money % 5 / 5, o["reroll_cost"] / 10, float(o["phase"] != "shop"), o["pack_choices"] / 2,
+        *(math.log1p(t / flush) / 3 for t in o["targets"]),
+        # ---- 以下是加塔罗牌时加的列
+        *map(held.count, TAROTS), (o["consumable_slots"] - len(held)) / 2, *_one_hot(T.get(o["last_used"], -1), len(TAROTS)),
+        *_one_hot(_PLANETS.index(o["last_used"]) if o["last_used"] in PLANET_HAND else -1, len(_PLANETS)),
+        *(s / 13 - 1 for s in sorted(suits, reverse=True)), *(r / 4 - 1 for r in ranks), *(m / 4 for m in marks), size / 52 - 1,
+        math.log2(o["score_scale"]) / 4,  # 打完整对局时加的：目标分调低了几倍
+        *(x / 4 for x in trims),  # 加标准包时加的：各种版本、各种蜡封的张数，Boss 点名的花色排第几多
+        *_one_hot(place[boss_suit] if boss_suit >= 0 else -1, 4),
+        # ---- 以下是加优惠券时加的列：已经买下的优惠券、手里的标签、每回合的出牌和弃牌次数、手牌上限、道具槽、是不是在选盲注、Boss 重抽过没有、第几底注（象形文字能退到第 0 底注）
+        *(float(v in o["vouchers"]) for v in TICKETS), *(sum(k == t for k, _ in o["tags"]) for t in TAGS),
+        o["round_hands"] / 4 - 1, o["round_discards"] / 3 - 1, o["hand_size"] / 8 - 1, o["consumable_slots"] / 2 - 1,
+        float(o["phase"] == "blind_select"), float(o["boss_rerolled"]), float(o["ante"] < 1), o["ante"] / 8,
+        *(x * (1 + built(everything(o), o.get("plan", 0))) for x in _one_hot(o.get("plan", 0), N_PLANS)[1:]),  # 加打法条件时加的：指定的那种写 1 + 现在改到几成
+        *_offers(o),  # 原版在店里翻“牌局信息”就能看到这个底注的两张标签，以前只在选盲注时才告诉网络
+    ]  # fmt: skip
+
+
 def tally(obs, slots, aims=None):
     """一批商店局面 → Visit 的四项，numpy 数组。不碰显卡，子进程里也能用。"""
     glob = np.zeros((len(obs), GLOB_F), np.float32)
@@ -196,32 +270,10 @@ def tally(obs, slots, aims=None):
     cards = np.full((len(obs), N_DECK), PAD, np.int32)
     for j, (o, row, suits, ranks, marks, trims, size) in enumerate(zip(obs, slots, *(x.tolist() for x in decks(obs)))):
         money, up = o["dollars"], [level - 1 for level in o["levels"].values()]
-        f = up[H["Flush"]]
-        flush = (_FLUSH["s_chips"] + _FLUSH["l_chips"] * f + 40) * (_FLUSH["s_mult"] + _FLUSH["l_mult"] * f)  # 一手同花大约多少分
-        held = [k for k, _ in o["consumables"]]
-        boss, boss_suit = BOSS[o["blinds"][2]]
-        place = [sum(n > m or (n == m and i < k) for i, n in enumerate(suits)) for k, m in enumerate(suits)]  # 每种花色按张数排第几多
+        boss_suit, place = BOSS[o["blinds"][2]][1], by_count(suits)
         whole = [CODE[c] for zone in ("hand", "unseen", "discard") for c in o[zone] if c][:N_DECK]
         cards[j, : len(whole)] = [place[c // PER_SUIT] * PER_SUIT + c % PER_SUIT for c in whole]
-        glob[j] = [
-            *(u / 3 for u in up), *(min(n / 10, 2) for n in o["times_played"].values()),
-            *_one_hot(SLOTS[o["next_blind"]], 3), *_one_hot(min(max(o["ante"], 1), 8) - 1, 8), *_one_hot(boss, len(BOSS_KINDS)),
-            money / 25, min(max(money, 0) // 5, 5) / 5, money % 5 / 5, o["reroll_cost"] / 10, float(o["phase"] != "shop"), o["pack_choices"] / 2,
-            *(math.log1p(t / flush) / 3 for t in o["targets"]),
-            # ---- 以下是加塔罗牌时加的列
-            *map(held.count, TAROTS), (o["consumable_slots"] - len(held)) / 2, *_one_hot(T.get(o["last_used"], -1), len(TAROTS)),
-            *_one_hot(_PLANETS.index(o["last_used"]) if o["last_used"] in PLANET_HAND else -1, len(_PLANETS)),
-            *(s / 13 - 1 for s in sorted(suits, reverse=True)), *(r / 4 - 1 for r in ranks), *(m / 4 for m in marks), size / 52 - 1,
-            math.log2(o["score_scale"]) / 4,  # 打完整对局时加的：目标分调低了几倍
-            *(x / 4 for x in trims),  # 加标准包时加的：各种版本、各种蜡封的张数，Boss 点名的花色排第几多
-            *_one_hot(place[boss_suit] if boss_suit >= 0 else -1, 4),
-            # ---- 以下是加优惠券时加的列：已经买下的优惠券、手里的标签、每回合的出牌和弃牌次数、手牌上限、道具槽、是不是在选盲注、Boss 重抽过没有、第几底注（象形文字能退到第 0 底注）
-            *(float(v in o["vouchers"]) for v in TICKETS), *(sum(k == t for k, _ in o["tags"]) for t in TAGS),
-            o["round_hands"] / 4 - 1, o["round_discards"] / 3 - 1, o["hand_size"] / 8 - 1, o["consumable_slots"] / 2 - 1,
-            float(o["phase"] == "blind_select"), float(o["boss_rerolled"]), float(o["ante"] < 1), o["ante"] / 8,
-            *(x * (1 + built(everything(o), o.get("plan", 0))) for x in _one_hot(o.get("plan", 0), N_PLANS)[1:]),  # 加打法条件时加的：指定的那种写 1 + 现在改到几成
-            *_offers(o),  # 原版在店里翻“牌局信息”就能看到这个底注的两张标签，以前只在选盲注时才告诉网络
-        ]  # fmt: skip
+        glob[j] = outlook(o, suits, ranks, marks, trims, size)
         for k, a in enumerate(row):
             if a is None:
                 continue
@@ -304,7 +356,7 @@ def visit(play, obs, envs, goods=0, heat=0.0):
         aim, gain, _ = scout(play, encode([dealt(obs[i]) for i, _ in packs]), *(np.array([x[k] for _, x in packs]) for k in range(3)), heat)
         for (i, _), a, g in zip(packs, aim.tolist(), gain.tolist()):
             aims[i] = [(AIMS[x] if x >= 0 else None, y) for x, y in zip(a, g)]
-    if ghosts := [i for i, o in enumerate(obs) if o["phase"] in ("spectral_pack", "standard_pack")]:
+    if ghosts := [i for i, o in enumerate(obs) if to_try(o)]:
         for i, a in zip(ghosts, aim_ghosts(play, [obs[i] for i in ghosts], heat)):
             aims[i] = a + (aims[i] or nothing)[len(a) :]
     slots = [choices(o, e, goods, a) for o, e, a in zip(obs, envs, aims)]

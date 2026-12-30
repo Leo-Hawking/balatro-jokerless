@@ -210,6 +210,21 @@ def test_what_lifted_the_pass_rate(tmp_path, monkeypatch):
     assert [w for w, *_ in A.ways("mean0")] == labels[:-1]  # 现在就是取平均的那个，不重复
 
 
+def test_skill_is_what_the_holdings_do_not_explain(monkeypatch):
+    """三个版本：第二个家底更好、打得一样，第三个家底一样、打得更好。只有第三个该算出“打得更好”。"""
+    rng, n = np.random.default_rng(2), 60_000
+
+    def made(name, since):
+        level, better = rng.normal(1.0 if name == "rich" else 0.0, 1.0, n), 0.5 * (name == "skilled")
+        won = rng.random(n) < 1 / (1 + np.exp(-(1.0 + 0.8 * level + better)))
+        zero = {c: np.zeros(n) for c in ("glass", "steel", "room", "tries", "tosses", "held", "flush", "suit", "size")}
+        return {"game": np.arange(n), "ante": rng.integers(4, 9, n), "boss": rng.choice(["bl_wall", "bl_flint"], n), "won": won * 1.0, "level": level, **zero}
+
+    monkeypatch.setattr(A, "doorway", made)
+    got = A.skill(["old", "rich", "skilled"], draws=6)
+    assert abs(got["rich"][0]) < 0.8 and got["skilled"][0] > 5 and 0 < got["skilled"][1] < 1.5
+
+
 def test_withholding_resumes_where_it_stopped(tmp_path, monkeypatch):
     """一样样拿走：打到一半断了，打完的已经存下；再跑一遍只补没打的。从没见过那样东西的局，成绩就是照常打的那一份。"""
     n, rng, logs = 12, random.Random(1), []

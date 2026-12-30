@@ -8,6 +8,7 @@
     python -m training.studies.attribution purse mean0     # 重放存好的牌局：钱从哪来，花到哪去。只用处理器，约半分钟；ladder-0 到 ladder-6 也行
     python -m training.studies.attribution gift mean0      # 同样的开局，只是多给 10 元、20 元，再打一遍
     python -m training.studies.attribution thrift mean0    # 头一两个底注省着花，后面照常，再打一遍
+    python -m training.studies.attribution skill r1-new r2 # 家底一样时，后面的比第一个多过几成 Boss。要先 score 过，几秒
     python -m training.studies.attribution tell mean0      # 只读存好的结果，打印几张表
 
 开局都是 rounds.py 考试用的那 8,192 个的前 GAMES 个，所以每一行都能成对地比。
@@ -437,6 +438,24 @@ def lifts(name, draws=40):
     print("\n".join(told_lifts(name)), flush=True)
 
 
+def skill(names, since=4, draws=24):
+    """第 since 底注起，家底、Boss、底注都一样时，后面几个版本比第一个多过几个百分点的 Boss：{名目: (多几个, 误差)}。
+    几个版本的 Boss 战放在一起拟合，家底管一部分，剩下的归版本。误差按局重抽 draws 次。考试用的是同一批开局，所以几个版本的同一局一起抽。"""
+    some, rng, cols = [doorway(n, since) for n in names], np.random.default_rng(0), [c for cs in GIVEN.values() for c in cs]
+    antes, bosses = np.unique(np.concatenate([z["ante"] for z in some])), np.unique(np.concatenate([z["boss"] for z in some]))
+    x = np.concatenate([np.stack([*(z[c] for c in cols), z["level"] ** 2 / 10, z["level"] * (z["ante"] - 5.5), z["glass"] * (z["ante"] - 5.5), *((z["ante"] == a) * 1.0 for a in antes), *((z["boss"] == b) * 1.0 for b in bosses[1:]), *(np.full(len(z["ante"]), float(s == t)) for t in range(1, len(some)))], 1) for s, z in enumerate(some)])
+    won, game, k = np.concatenate([z["won"] for z in some]), np.concatenate([z["game"] for z in some]), len(some) - 1
+
+    def more(w):  # 只把“哪个版本”换掉，全部 Boss 战平均的过关率差多少
+        base = x[:, :-k] @ w[:-k]
+        rate = lambda by: (1 / (1 + np.exp(-base - by))).mean()
+        return [100 * (rate(by) - rate(0)) for by in w[-k:]]
+
+    first, n = logistic(x, won, np.ones(len(won))), int(game.max()) + 1
+    error = 1.96 * np.std([more(logistic(x, won, np.bincount(rng.integers(n, size=n), minlength=n)[game].astype(float), first)) for _ in range(draws)], 0, ddof=1)
+    return dict(zip(names[1:], zip(more(first), error.tolist())))
+
+
 ONE = {"升 1 级": "level", "多 1 张玻璃牌": "glass", "多 1 张钢铁牌": "steel", "手牌上限多 1 张": "room", "多 1 次出牌": "tries", "多 1 次弃牌": "tosses", "槽里多备 1 张塔罗牌": "held"}
 
 
@@ -789,7 +808,7 @@ def tell(name):
 
 def main():
     what, names = (sys.argv[1] if len(sys.argv) > 1 else "tell"), sys.argv[2:] or ["mean0"]
-    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "purse": lambda: [purses(n) for n in names], "gift": lambda: [gift(n) for n in names], "thrift": lambda: [thrift(n) for n in names], "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
+    {"score": lambda: [score(n) for n in names], "without": lambda: [without(n) for n in names], "ladder": ladder, "lifts": lambda: [lifts(n) for n in names], "swap": lambda: [swap(n) for n in names], "purse": lambda: [purses(n) for n in names], "gift": lambda: [gift(n) for n in names], "thrift": lambda: [thrift(n) for n in names], "skill": lambda: print("\n".join(f"第 4 底注起，家底一样时，{n} 比 {names[0]} 过 Boss 的机会多 {v:+.2f} ±{e:.2f} 个百分点" for n, (v, e) in skill(names).items())), "tell": lambda: [print("\n".join(tell(n))) for n in names]}[what]()
 
 
 if __name__ == "__main__":

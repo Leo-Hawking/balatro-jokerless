@@ -13,7 +13,7 @@ from balatro_rl import ENHANCEMENTS, SUITS
 from torch.utils._pytree import tree_map
 
 from .encoding import (
-    BOSS_KINDS, C, DEVICE, FAITHFUL, FIELDS, GRID, HELD, HIDDEN, N_HAND, N_USE, NUMS, PAD, SLOTS, T, TAROTS, USE_F, WIDE,
+    BOSS_KINDS, C, DEVICE, FAITHFUL, FIELDS, GRID, HELD, HIDDEN, HOLD, LAST_USED, N_HAND, N_HOLD, N_USE, NUMS, PAD, SLOTS, T, TAROTS, USE_F, WIDE,
     Raw, by_width, compiled, const, dark_rows, encode, features, guessed, masks_within, one_hot, preview, quick_features, reshaped, rows, rules, sense, settled, small_enough, table, width,
 )  # fmt: skip
 from .models import together
@@ -121,6 +121,12 @@ def apply(raw, tarot, aim, held=True) -> Raw:
     elif held:
         nums[torch.arange(len(nums), device=DEVICE), HELD.start + tarot] -= 1
         nums[:, NUMS.index("room")] += 1
+    if merged(raw):  # 合成一个网络时，每个槽位单独记着：少掉的那张清空（有两张一样的只清一张），最近用过的换成它
+        out = held if isinstance(held, torch.Tensor) else tarot if held else torch.full_like(tarot, -1)
+        slots = nums[:, HOLD].unflatten(1, (N_HOLD, -1))
+        mine = (slots[..., 0] == out[:, None] + 1) & (out >= 0)[:, None]
+        nums[:, HOLD] = torch.where((mine & (mine.long().cumsum(1) == 1))[..., None], 0.0, slots).flatten(1)
+        nums[:, LAST_USED] = tarot + 1.0
     return Raw(torch.cat([hand, raw.cards[:, w:]], 1), nums, raw.maybe)
 
 
@@ -141,10 +147,15 @@ def allowed(hand, tarot, forced):
     return CAN[t][..., some] & (tarot >= 0)[..., None] & fits[:, None] & ~wasted & (~gone | (count < n)[:, None])
 
 
+def merged(raw):
+    """这些局面是不是给合成一个的网络看的（onenet.py）。那种 nums 后面多带三段，见 encoding.HOLD。"""
+    return raw.nums.shape[1] > HOLD.start
+
+
 def options(raw):
-    """手里能用在牌上的塔罗牌，按编号取前两种，n × 2；没有的是 -1。"""
+    """手里能用在牌上的塔罗牌，按编号取前两种，n × 2；没有的是 -1。合成一个网络时取前三种。"""
     held = (raw.nums[:, HELD] > 0) & _AIMED
-    first = held.long().argsort(dim=1, descending=True, stable=True)[:, :N_USE]
+    first = held.long().argsort(dim=1, descending=True, stable=True)[:, : N_HOLD if merged(raw) else N_USE]
     return torch.where(held.gather(1, first), first, -1)
 
 
@@ -161,7 +172,7 @@ class Packed(NamedTuple):
         return Raw(self.cards.long(), self.nums, self.maybe)
 
     def open(self, draws=True):
-        return (sense(self.raw()) if draws else features(self.raw(), draws))._replace(use=self.use, can_use=self.can_use)
+        return dressed(self.raw(), sense(self.raw()) if draws else features(self.raw(), draws), self.use, self.can_use)
 
     def parts(self):
         """按手牌张数拆开，见 encoding.by_width。"""
@@ -173,16 +184,31 @@ class Packed(NamedTuple):
         return self._replace(cards=cards, maybe=maybe)
 
 
+def dressed(raw, seen, use, can):
+    """展开好的局面配上塔罗牌的前景，就是出牌网络的完整输入。合成一个的网络看的东西更多，见 onenet.scene。"""
+    if not merged(raw):
+        return seen._replace(use=use, can_use=can)
+    from .onenet import scene  # onenet 要用到这个文件，只能到这里才导入
+
+    return scene(raw, seen, use, can)
+
+
 def pack(raw):
     """手里有塔罗牌时，算出用掉每一种之后、这手牌一次最多能打多少分，和局面放在一起。"""
     parts = by_width(raw)
     if len(parts) == 1:
         use, can = _prospects(parts[0][1])
     else:
-        use, can = raw.nums.new_zeros(len(raw.cards), N_USE, USE_F), torch.zeros(len(raw.cards), N_USE, dtype=torch.bool, device=DEVICE)
+        use, can = nothing(raw)
         for i, part in parts:
             use[i], can[i] = _prospects(part)
     return Packed(raw.cards.int(), raw.nums, use, can, raw.maybe)
+
+
+def nothing(raw):
+    """空的前景：看不了、或者用不着看的时候给它。"""
+    k = N_HOLD if merged(raw) else N_USE
+    return raw.nums.new_zeros(len(raw.cards), k, USE_F), torch.zeros(len(raw.cards), k, dtype=torch.bool, device=DEVICE)
 
 
 def _prospects(raw):
@@ -192,7 +218,7 @@ def _prospects(raw):
     can = ok.any(-1)
     if not can.any():
         return raw.nums.new_zeros(*can.shape, USE_F), can
-    small = Raw(raw.cards[:, : width(raw.cards)], raw.nums)
+    small = Raw(raw.cards[:, : width(raw.cards)], raw.nums[:, : HOLD.start])
     row, slot, aim = ok.nonzero().unbind(1)
     best = _best(join(apply(rows(small, row), tarot[row, slot], aim), small))
     after = torch.zeros(2, *ok.shape, device=DEVICE)
@@ -210,7 +236,9 @@ def look(raw, draws=True):
 
 
 _decide = compiled(lambda x, net: net(features(Raw(x.cards.long(), x.nums))._replace(use=x.use, can_use=x.can_use)))
+_decide_one = compiled(lambda x, net: net(dressed(Raw(x.cards.long(), x.nums), features(Raw(x.cards.long(), x.nums)), x.use, x.can_use)))  # 合成一个的网络另编一份：一个函数最多留 8 种尺寸
 _judge = compiled(lambda x, net: net(x))
+_judge_one = compiled(lambda scene_, net: net(scene_))
 
 
 def decide(x, net):
@@ -225,10 +253,10 @@ def _slow(x, net, size=128):
 
 
 def _narrow(x, net):
-    out, raw = _decide(x._replace(maybe=None), net), x.raw()
+    out, raw = (_decide_one if merged(x) else _decide)(x._replace(maybe=None), net), x.raw()
     if not len(i := dark_rows(raw)):
         return out
-    dark = _judge(guessed(rows(raw, i))._replace(use=x.use[i], can_use=x.can_use[i]), net)
+    dark = (_judge_one if merged(x) else _judge)(dressed(rows(raw, i), guessed(rows(raw, i)), x.use[i], x.can_use[i]), net)
     return tree_map(lambda a, b: None if a is None else a.index_copy(0, i, b), out, dark)
 
 
@@ -259,14 +287,16 @@ def _best(raw, size=4096):
 
 
 _value = compiled(lambda raw, net: net(features(raw)).value)
+_value_one = compiled(lambda raw, net: net(dressed(raw, features(raw), *nothing(raw))).value)
 
 
 @torch.no_grad()
 def worth(net, raw, size=1 << 12):
     """出牌网络觉得这些局面过关的机会。暗牌按居中的猜法算。一批 4,096 个：108 万参数的网络算 16,384 个，光一层中间结果就要 3.6 GB 显存。"""
     room = lambda w: 512 if w <= 10 else 128 if w <= 12 else 24  # 编译过的一次最少算 256 行，分得太碎反而慢：9、10 张手牌往后看两步时，时间几乎全花在这里
-    wide = lambda x: [net(quick_features(r)).value for r in _split(settled(x), room(width(x.cards)))]
-    parts = [(i, torch.cat([_value(r, net) for r in _split(settled(x), size)] if width(x.cards) == N_HAND else wide(x))) for i, x in by_width(raw)]
+    wide = lambda x: [net(dressed(r, quick_features(r), *nothing(r))).value for r in _split(settled(x), room(width(x.cards)))]
+    fast = _value_one if merged(raw) else _value
+    parts = [(i, torch.cat([fast(r, net) for r in _split(settled(x), size)] if width(x.cards) == N_HAND else wide(x))) for i, x in by_width(raw)]
     return parts[0][1] if parts[0][0] is None else torch.cat([v for _, v in parts])[torch.cat([i for i, _ in parts]).argsort()]
 
 

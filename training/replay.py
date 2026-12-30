@@ -16,6 +16,7 @@ import numpy as np
 from balatro_rl import Env
 
 from . import ROOT
+from . import onenet
 from .ante_two import snapshot
 from .baselines import chase, rule
 from .evaluate import greedy, place
@@ -231,6 +232,8 @@ def show(root, log):
 def network(name):
     """运行名 → 训练完的出牌网络。"""
     x = snapshot(name)
+    if "one" in x:  # 出牌和商店是同一个网络
+        return onenet.load(x["one"]).eval()
     return revive(PlayNet, x["net"]).eval()
 
 
@@ -242,9 +245,9 @@ def policy(name):
 
 
 def goods(name):
-    """这次训练的商店开放到哪一档：0 只有星球，1 加塔罗牌，2 加标准包，3 加幻灵包，4 加优惠券，5 加跳盲，6 加拆包时用手里的牌。"""
+    """这次训练的商店开放到哪一档：0 只有星球，1 加塔罗牌，2 加标准包，3 加幻灵包，4 加优惠券，5 加跳盲，6 加拆包时用手里的牌，7 全部放开。"""
     c = snapshot(name)["config"]
-    return Stock(sum(c.get(k, 0) for k in ("tarot", "standard", "spectral", "voucher", "skip", "handy")), c.get("ban", ""))
+    return Stock(sum(c.get(k, 0) for k in ("tarot", "standard", "spectral", "voucher", "skip", "handy", "open")), c.get("ban", ""), c.get("one", 0))
 
 
 def store(name, raw=False):
@@ -252,7 +255,7 @@ def store(name, raw=False):
     if not name.startswith(("J-", "T-", "T8-")):
         return None
     x = snapshot(name)
-    net = revive(ShopNet, x["shop"]).eval()
+    net = onenet.load(x["one"]).eval() if "one" in x else revive(ShopNet, x["shop"]).eval()
     return net if raw else shopping(net, network(name), goods(name))
 
 

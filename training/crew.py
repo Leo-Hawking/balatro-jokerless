@@ -27,7 +27,7 @@ from .models import what
 from .plans import built, whole
 from .runner import Game
 from .shopnet import AIM_COLS, CARDS, FRESH, GAIN_COL, GHOST_COLS, KINDS, LOOKED, N_CHOICES, NEW_KINDS, PENDING, PRICE_COL, Visit, choices, scout, tally, wanted
-from .spectral import CHOSEN, MOST, choose, dealt, trials
+from .spectral import CHOSEN, choose, dealt, to_try, trials
 from .tarot import AIMS, decide, options, pack
 
 
@@ -45,7 +45,7 @@ class Now(NamedTuple):
     tarot: np.ndarray  # 要挑目标的塔罗牌、用了以后手里少掉哪张、拿了一张以后包还开不开着，见 shopnet.wanted
     gone: np.ndarray
     more: np.ndarray
-    tries: np.ndarray  # 刚拆开幻灵包、标准包的局，每张牌挨个试一遍，一行一种结果：局号
+    tries: np.ndarray  # 有幻灵牌、游戏牌可拿的局（见 spectral.to_try），每张牌挨个试一遍，一行一种结果：局号
     tried: tuple  # 试出来的局面
     spots: np.ndarray  # 试的是哪张牌、用在哪张上、有多大机会，见 spectral.trials
     hands: np.ndarray
@@ -85,6 +85,7 @@ class Squad:
     给了 more（不断给出“局号, 新局”的迭代器）就一直打下去：打完一局马上补一局，结果放进 Now.over。"""
 
     def __init__(self, games, goods=None, goal=2, index=None, more=None):
+        self.one = any(getattr(g.goods if goods is None else goods, "one", False) for g in games)  # 出牌和商店是不是同一个网络，见 onenet.py
         self.goods, self.task, self.more, self.games, self.done, self.turn = goods, f"ante{goal}", more, {}, {}, 0
         for i, g in zip(range(len(games)) if index is None else index, games):
             self.add(i, g)
@@ -114,12 +115,17 @@ class Squad:
         obs, packs = [g.obs for _, g in self.shops], [(i, g.obs, x) for i, g in self.shops if (x := wanted(g.obs, g.goods))]
         self.slots = [choices(g.obs, g.env, g.goods, PENDING) for _, g in self.shops]
         want = lambda k, w=len(LOOKED): np.array([x[k] for *_, x in packs], int).reshape(-1, w)
-        ghosts = [(i, trials(g.obs)) for i, g in self.shops if g.obs["phase"] in ("spectral_pack", "standard_pack")]
+        ghosts = [(i, trials(g.obs)) for i, g in self.shops if to_try(g.obs)]
         tries, spots = [i for i, (s, _) in ghosts for _ in s], np.array([x for _, (s, _) in ghosts for x in s], float).reshape(-1, 3)
         ids = lambda some: np.array([i for i, *_ in some], int)
-        return Now(ids(self.shops), tally(obs, self.slots), ids(packs), digits([dealt(o) for _, o, _ in packs]), want(0), want(1), want(2, 1),
-                   np.array(tries, int), digits([o for _, (_, some) in ghosts for o in some]), spots,
-                   ids(self.hands), digits([g.obs for _, g in self.hands]), over)  # fmt: skip
+        read, visit = digits, tally(obs, self.slots)
+        if self.one:
+            from . import onenet  # onenet 要用到商店网络那边的代码，只能到这里才导入
+
+            read, visit = onenet.digits, (*visit, onenet.shop_facts(obs))
+        return Now(ids(self.shops), visit, ids(packs), read([dealt(o) for _, o, _ in packs]), want(0), want(1), want(2, 1),
+                   np.array(tries, int), read([o for _, (_, some) in ghosts for o in some]), spots,
+                   ids(self.hands), read([g.obs for _, g in self.hands]), over)  # fmt: skip
 
     def act(self, shops, hands):
         """shops：每个商店局面选第几格，和塔罗牌用在哪几张上（AIMS 的下标，不用选的是 -1）；hands：每个出牌局面的 kind、sub。"""
@@ -263,28 +269,44 @@ class Crew:
 
 
 @torch.no_grad()
+def priced(play, now, heat=0.0):
+    """这一批商店局面的网络输入，和每一格的目标（AIMS 的下标，不用选的是 -1）。拆开的包先请出牌网络给每张牌挑目标、估价。"""
+    parts = [torch.from_numpy(f).to(DEVICE) for f in now.visit]
+    if len(parts) > len(Visit._fields):  # 出牌和商店是同一个网络，多带一段
+        from .onenet import Stop as kind
+    else:
+        kind = Visit
+    x = kind(*parts)
+    aim = torch.full((len(now.shops), N_CHOICES), -1, device=DEVICE)
+    if len(now.packs):  # 拆开的塔罗包、幻灵包：请出牌网络给每张塔罗牌挑目标，能不能用、用了价值涨多少补进商店网络的输入
+        row = torch.from_numpy(np.searchsorted(now.shops, now.packs)).to(DEVICE)[:, None], torch.tensor(LOOKED, device=DEVICE)
+        aim[row], gain, can = scout(play, upload(*now.opening), now.tarot, now.gone, now.more, heat)
+        x.item[(*row, GAIN_COL)] = (gain.double() * 10).float()
+        x.valid[row] &= can
+    if len(now.tries):
+        games, owner = np.unique(now.tries, return_inverse=True)
+        target, gain = choose(play, upload(*now.tried), owner, now.spots, len(games), heat)
+        row, at, on = torch.from_numpy(np.searchsorted(now.shops, games)).to(DEVICE), now.spots[:, 0].astype(int), np.zeros(target.shape, bool)
+        on[owner[at >= 0], at[at >= 0]] = True  # 试过的是哪几格。塔罗包里混着幻灵牌时，塔罗牌那几格上面已经挑好目标了
+        on, target, gain = torch.from_numpy(on).to(DEVICE), torch.from_numpy(target).to(DEVICE), torch.from_numpy((gain * 10).astype(np.float32)).to(DEVICE)
+        most = on.shape[1]
+        cards = x.item[row, :most, CARDS.stop - 1] > 0
+        aim[row, :most] = torch.where(on, target, aim[row, :most])
+        x.item[row, :most, GAIN_COL] = torch.where(on & ~cards, gain, x.item[row, :most, GAIN_COL])
+        x.item[row, :most, PRICE_COL] = torch.where(on & cards, gain, x.item[row, :most, PRICE_COL])
+        x.valid[row, :most] &= (x.item[row, :most][..., CHOSEN_COLS] == 0).all(-1) | (aim[row, :most] >= 0)
+    if len(now.packs) or len(now.tries):
+        x = x._replace(item=x.item * x.valid[..., None])
+    return x, aim
+
+
+@torch.no_grad()
 def drive(play, shop, squad, buy, fight, heat=0.0, enough=lambda: False):
     """推进一组对局，直到全部打完或者 enough()。buy(网络输入, 局号) 返回每个商店局面选第几格，fight(网络输入, 局号) 返回每个出牌局面的 (kind, sub)。"""
     while (now := squad.look()) and not enough():
         shops, hands = [], []
         if len(now.shops):
-            x = Visit(*(torch.from_numpy(f).to(DEVICE) for f in now.visit))
-            aim = torch.full((len(now.shops), N_CHOICES), -1, device=DEVICE)
-            if len(now.packs):  # 拆开的塔罗包、幻灵包：请出牌网络给每张塔罗牌挑目标，能不能用、用了价值涨多少补进商店网络的输入
-                row = torch.from_numpy(np.searchsorted(now.shops, now.packs)).to(DEVICE)[:, None], torch.tensor(LOOKED, device=DEVICE)
-                aim[row], gain, can = scout(play, upload(*now.opening), now.tarot, now.gone, now.more, heat)
-                x.item[(*row, GAIN_COL)] = (gain.double() * 10).float()
-                x.valid[row] &= can
-            if len(now.tries):
-                games, owner = np.unique(now.tries, return_inverse=True)
-                target, gain = choose(play, upload(*now.tried), owner, now.spots, len(games), heat)
-                row = torch.from_numpy(np.searchsorted(now.shops, games)).to(DEVICE)
-                aim[row, :MOST] = torch.from_numpy(target).to(DEVICE)
-                gain, cards = torch.from_numpy((gain * 10).astype(np.float32)).to(DEVICE), x.item[row, :MOST, CARDS.stop - 1] > 0
-                x.item[row, :MOST, GAIN_COL], x.item[row, :MOST, PRICE_COL] = gain * ~cards, gain * cards
-                x.valid[row, :MOST] &= (x.item[row, :MOST][..., CHOSEN_COLS] == 0).all(-1) | (aim[row, :MOST] >= 0)
-            if len(now.packs) or len(now.tries):
-                x = x._replace(item=x.item * x.valid[..., None])
+            x, aim = priced(play, now, heat)
             a = buy(x, now.shops)
             shops = list(zip(a.tolist(), aim.gather(1, a[:, None])[:, 0].tolist()))
         if len(now.hands):

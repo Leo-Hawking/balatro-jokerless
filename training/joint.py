@@ -40,6 +40,7 @@
 """
 
 import argparse
+import itertools
 import json
 import re
 from collections import Counter, deque
@@ -52,7 +53,7 @@ import numpy as np
 import torch
 from balatro_rl import Env
 
-from . import splits
+from . import onenet, splits
 from .ante_one import code_version
 from .ante_two import DATA, snapshot
 from .crew import Crew, Squad, contest, drive
@@ -69,7 +70,7 @@ from .ppo import clock, pick, ratio_error, think, update
 from .rewards import worths
 from .runner import Game, Stock, entry_name
 from .shopnet import ANTE_COLS, BOSS_COL, FRESH, GAIN_COL, GHOST_GLOB_F, KINDS, NEW_KINDS, PLAN_COLS, PRICE_COL, ShopNet, shopping
-from .tarot import decide, options
+from .tarot import decide, merged, options
 
 BOSSES = [b for b, ante in BOSS_ANTE.items() if ante <= 2]  # 第二底注会遇到的 18 种
 
@@ -182,6 +183,9 @@ def credit(who, value, outcome, lam, waiting=None):
     return adv
 
 
+TICK = itertools.count()  # 两方的样本谁先谁后，合成一个网络时要连成一条线，见 onelearn.chain
+
+
 class Track:
     """一方的样本，按时间顺序追加。预留一整块显存反复用。"""
 
@@ -190,7 +194,7 @@ class Track:
         self.clear()
 
     def clear(self):
-        self.n, self.who, self.rows = 0, [], []
+        self.n, self.who, self.rows, self.when = 0, [], [], []
 
     def add(self, x, out, who, free):
         joint, x = out.joint(), x.wide() if hasattr(x, "wide") else x  # 手牌多少张都写成一样宽，才放得进同一块显存
@@ -208,6 +212,7 @@ class Track:
             whole[self.n : end] = part
         self.n = end
         self.who.append(np.array(who))
+        self.when.append(next(TICK))
         self.rows.append((act, joint.gather(1, act[:, None])[:, 0], out.view.chance if out.view else out.value, free))
         return act
 
@@ -269,7 +274,7 @@ def collect(play, shop, squad, plays, visits, heat, enough=lambda: False):
 
     def fight(x, who):
         act = plays.add(x, decide(x, play), who, torch.ones(len(who), device=DEVICE))
-        return what(act)
+        return (onenet.what if merged(x) else what)(act)
 
     drive(play, shop, squad, lambda x, who: visits.add(x, shop(x), who, (x.valid.sum(1) > 1).float()), fight, heat, enough)
 

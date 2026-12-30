@@ -3,6 +3,7 @@
 几份取平均以后打得比每一份都好，价值头却不知道，整体低估；接着练的时候，低估的部分要等打过盲注才补上，“离店”就平白占便宜（训练记录第 47 条）。
 这里照训练时那样按概率抽着打一批普通开局。每一方、每个底注各定一个常数，加在价值头的输出上，让估的和真的平均对上。
 打分的部分一个数不改；只是出牌网络的估价也用来给塔罗牌标价，标出来的价会跟着变一点。
+合成一个的网络（onenet.py）只有一个价值头，盲注里、店里的决定放在一起定。
 """
 
 import sys
@@ -58,11 +59,13 @@ def moved(told, by):
 def main():
     name, games, batches = sys.argv[1], *(int(x) for x in (sys.argv[2:] + ["320", "9"][len(sys.argv) - 2 :])[:2])
     data, state = gather(*pair(name), goods(name), games, batches), snapshot(name)
+    if "one" in state:
+        data = {"one": tuple(np.concatenate(x) for x in zip(*data.values()))}
     for k, (told, true, who) in data.items():
         by, half = shift(told, true), who % 2 == 0
         fair = moved(told[half], shift(told[~half], true[~half]))  # 用一半的局定，看另一半对得多准
         gap = lambda p, on: (true[on] - p)[:, -1].mean()
-        print({"net": "出牌", "shop": "商店"}[k], f"{len(told):,} 个决定，加上", by.round(3).tolist(), f"；通关那一列，真的减估的：{gap(told[half], half):+.3f} → 另一半定的 {gap(fair, half):+.3f}")
+        print({"net": "出牌", "shop": "商店", "one": "两边一起"}[k], f"{len(told):,} 个决定，加上", by.round(3).tolist(), f"；通关那一列，真的减估的：{gap(told[half], half):+.3f} → 另一半定的 {gap(fair, half):+.3f}")
         state[k][HEAD] += torch.from_numpy(by).to(state[k][HEAD])
     out = DATA / f"{name}-fit"
     out.mkdir(exist_ok=True)

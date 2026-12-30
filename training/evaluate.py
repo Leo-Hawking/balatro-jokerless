@@ -7,11 +7,15 @@ from balatro_rl import Env
 from .encoding import NUMS, SLOTS, TAROTS, encode
 from .runner import Game, b0, play_all
 from .splits import dev_branch
-from .tarot import decide, options, pack, rows, search
+from .tarot import decide, merged, options, pack, rows, search
 
 
 def aimed(net, raw, kind, sub, heat=0.0):
     """决定用掉塔罗牌的那几行，把 sub 换成往后看一步挑出来的目标。"""
+    if merged(raw):
+        from .onenet import aim  # onenet 要用到这个文件的上游，只能到这里才导入
+
+        return aim(net, raw, kind, sub, heat)
     use = (kind >= 2).nonzero()[:, 0]
     if len(use):
         part = rows(raw, use)

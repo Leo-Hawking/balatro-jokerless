@@ -10,6 +10,7 @@ ante   从底注的第一家店开始，打过这个底注的 Boss 就停。练�
 flush  从底注的第一家店一直打到底，只挑同花占优的局面：同花的等级不低于顺子，或者最多的两种花色占到六成半。
 same   一直打到底，只挑适合三条、葫芦、四条的局面：有一张叠了两种以上强化的牌，或者同一个点数有 7 张以上。
 strong 一直打到底，局面是照真的牌局改出来的：一张牌叠上几种强化，再抄几份，越靠后抄得越多，见 strong_start。真的牌局里这种局面太少（走到第 8 底注的局，4% 有三张同样的强牌），靠自己碰学不到。
+scope  一直打到底，也是照真的牌局改的：送上望远镜和天文台，槽位里先放 0 到几张主力牌型的星球，见 scope_start。平时能买到天文台的局只有 4%。
 blue   一直打到底，也是照真的牌局改的：给 1 到 4 张牌盖上蓝色蜡封，见 blue_start。平时八成的盲注手里一张蓝封都没有，两张一起留住的只有 2%，样本太少。
 any    一直打到底，什么局面都要。流派的价值头要见过不适合自己的局面，才知道什么时候不该轮到它。
 
@@ -29,7 +30,8 @@ import numpy as np
 from balatro_rl import Env
 
 from .ante_two import DATA
-from .encoding import BOSS_ANTE
+from .encoding import BOSS_ANTE, OBSERVATORY
+from .runner import PLANET_HAND
 
 OUT = DATA / "pool"
 FINAL = tuple(b for b in BOSS_ANTE if "final" in b)  # 只在第 8 底注出现
@@ -46,7 +48,7 @@ DOOR = {
 }  # fmt: skip
 OTHER = 0.15  # 别的 Boss 也偶尔练到
 SHORT = ("door", "ante")
-KINDS = (*SHORT, "flush", "same", "strong", "blue", "any")
+KINDS = (*SHORT, "flush", "same", "strong", "blue", "scope", "any")
 short = lambda kind: kind.split("@")[0] in SHORT  # 这个名目是不是打过这个底注就停
 SAME = {"Full House": 0.4, "Four of a Kind": 0.35, "Three of a Kind": 0.25}  # 靠同一个点数的几种牌型，和它们当主力的机会
 # 强牌叠哪几样（强化、版本、蜡封）→ 抽到的机会之比。标准包里红封比多彩常见，玻璃靠正义，所以玻璃加红封最多
@@ -146,7 +148,16 @@ def weights(kind="ante"):
     return dict(zip(BOSS_ANTE, w / w.sum()))
 
 
-MADE = {"strong": strong_start, "blue": blue_start}  # 照真的局面改出来的名目
+def scope_start(o, rng):
+    """照一个真的局面改出“有天文台”的开局：买好望远镜和天文台，槽位里放 0 张到放满为止的主力牌型星球（等级最高的那种，一样高的看打过几次），剩下的格子还是原来的牌。"""
+    deck, levels = [c[:5] for zone in ("hand", "unseen", "discard") for c in o[zone] if c], dict(o["levels"])
+    main, most = max(levels, key=lambda h: (levels[h], o["times_played"][h])), o["consumable_slots"]
+    held = [next(k for k, h in PLANET_HAND.items() if h == main)] * int(rng.integers(most + 1)) + [k for k, _ in o["consumables"]]
+    tickets = [*o["vouchers"], *(v for v in ("v_telescope", OBSERVATORY) if v not in o["vouchers"])]
+    return {"deck": deck, "levels": levels, "dollars": o["dollars"], "vouchers": tickets, "consumables": held[:most], "ante": o["ante"]}
+
+
+MADE = {"strong": strong_start, "blue": blue_start, "scope": scope_start}  # 照真的局面改出来的名目
 
 
 class Pool:
@@ -162,6 +173,7 @@ class Pool:
             "same": open_ & ((s[:, 8] > 0) | (s[:, 7] >= 7)),
             "strong": open_,
             "blue": open_,
+            "scope": open_,
             "any": open_,
             "door": door,
             "ante": open_,

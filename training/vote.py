@@ -70,7 +70,7 @@ def merge(name, runs):
     """几次运行的参数逐项取平均，存成名叫 name 的一次运行，别处写运行名就能用。只有从同一个起点练出来的才能这样合。配置照抄第一个。"""
     some, out = [snapshot(r) for r in runs], DATA / name
     out.mkdir(exist_ok=True)
-    torch.save(some[0] | {part: blend([x[part] for x in some]) for part in ("net", "shop")}, out / "policy_66.pt")
+    torch.save(some[0] | {part: blend([x[part] for x in some]) for part in ("net", "shop", "one") if part in some[0]}, out / "policy_66.pt")
     (out / "run.md").write_text(f"没有训练：{'、'.join(runs)} 的参数逐项取平均，见 training/vote.py。\n")
     print(f"存好 {out}")
 

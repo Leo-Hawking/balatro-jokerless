@@ -1,11 +1,12 @@
 """一轮一轮接着练：校准起点，三次独立训练，参数取平均，用同一批开局考试，和别的版本成对地比。
 
-    python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 95 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行
+    python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 95 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行。起点是合成一个的网络（onenet.py）就用 onelearn 练，一样写
     python -m training.rounds exam 名目 运行名[,运行名,运行名]        # 只考试：8,192 局，写几个运行名就是一起投票；考过的不重考
     python -m training.rounds mean 新名字 运行名1 运行名2 运行名3     # 只取平均，存成一次运行
     python -m training.rounds tell 名目 名目 …                       # 各自的成绩，和第一个比多几个百分点
 
-考试的开局是 CONFIRM11 的前 8,192 个，每一轮都用这一批，好成对地比；攒了几轮以后，再用后一半（--fresh）确认一次，那一半只用一次。
+考试的开局是 CONFIRM11 的前 8,192 个，每一轮都用这一批，好成对地比；最后定下来的版本再用一批没用过的（--fresh）确认一次。
+CONFIRM11 的后一半确认第一版时用掉了，那次的结果在 *-fresh.npz；确认最终版用的是 CONFIRM12，结果在 *-final.npz。
 规矩：一轮练完，成绩不比旧的差就换上；要说“涨了”，得在没用过的开局上，误差不含零。
 """
 
@@ -18,10 +19,11 @@ import time
 
 import numpy as np
 
-from .ante_two import DATA
+from .ante_two import DATA, snapshot
 from .joint import Config
+from .onelearn import Train
 from .schools import pair
-from .splits import CONFIRM11
+from .splits import CONFIRM11, CONFIRM12
 from .studies.confirm_full import cleared
 from .studies.confirm_plans import play_out
 from .text import table
@@ -40,30 +42,34 @@ def last(run):
     return max((int(p.stem.split("_")[1]) for p in (DATA / run).glob("policy_*.pt")), default=0)
 
 
-def study(start, seed, tag, pool, more=()):
-    """一次训练，返回运行名。断了就从最近的存档接着练，最多试 5 次。"""
-    run, log = Config(start=start, seed=seed, tag=tag, goal=8, tarot=1).name, OUT / f"{tag}-{seed}.txt"
+def study(start, seed, tag, pool, more=(), one=False):
+    """一次训练，返回运行名。断了就从最近的存档接着练，最多试 5 次。one 是合成一个的网络，练法是 onelearn.Train 的默认值。"""
+    if one:
+        run, train, updates = f"T8-one-s{seed}-{tag}", ["training.onelearn", "train", start], Train.updates
+    else:
+        run, train, updates = Config(start=start, seed=seed, tag=tag, goal=8, tarot=1).name, ["training.joint", "--start", start, *RECIPE], UPDATES
+    log = OUT / f"{tag}-{seed}.txt"
     for _ in range(5):
         at = last(run)
-        if at >= UPDATES:
+        if at >= updates:
             return run
         if (DATA / run).exists() and not at:  # 第一份存档之前就断了，挪开重来
             (DATA / run).rename(DATA / f"{run}-broken-{time.time():.0f}")
         with log.open("a") as out:
-            subprocess.run([sys.executable, "-P", "-m", "training.joint", "--start", start, "--seed", str(seed), "--tag", tag, *RECIPE, "--pool", str(pool), *more, *(["--resume", str(at)] if at else [])], stdout=out, stderr=out, check=False)
+            subprocess.run([sys.executable, "-P", "-m", *train, "--seed", str(seed), "--tag", tag, "--pool", str(pool), *more, *(["--resume", str(at)] if at else [])], stdout=out, stderr=out, check=False)
     raise SystemExit(f"{run} 断了 5 次，看 {log}")
 
 
 def go(start, tag, seeds, more=()):
     """完整的一轮，返回取平均以后的运行名。"""
     OUT.mkdir(exist_ok=True)
-    say, new = lambda text: print(time.strftime("%H:%M"), text, flush=True), f"T8-{tag}-mean"
+    say, new, one = lambda text: print(time.strftime("%H:%M"), text, flush=True), f"T8-{tag}-mean", "one" in snapshot(start)
     if not last(f"{start}-fit"):
         subprocess.run([sys.executable, "-P", "-m", "training.calibrate", start], check=True)
         say("起点的价值头校准好了")
     runs = []
     for k, seed in enumerate(seeds):
-        runs.append(study(f"{start}-fit", seed, tag, 111 + k % 3, more))
+        runs.append(study(f"{start}-fit", seed, tag, 111 + k % 3, more, one))
         say(f"{runs[-1]} 练完")
     merge(new, runs)
     exam(tag, [new])
@@ -71,11 +77,12 @@ def go(start, tag, seeds, more=()):
 
 
 def openings(fresh=False):
-    return [*(CONFIRM11[HALF:] if fresh else CONFIRM11[:HALF])]
+    """fresh：False 是每一轮都用的那批，True 是确认第一版的那批，"final" 是确认最终版的那批。"""
+    return [*(CONFIRM12 if fresh == "final" else CONFIRM11[HALF:] if fresh else CONFIRM11[:HALF])]
 
 
 def path(name, fresh=False, tail=".npz"):
-    return OUT / f"{name}{'-fresh' if fresh else ''}{tail}"
+    return OUT / f"{name}{'-final' if fresh == 'final' else '-fresh' if fresh else ''}{tail}"
 
 
 def exam(name, runs, fresh=False, workers=8):
@@ -115,8 +122,8 @@ def main():
     parser.add_argument("name")
     parser.add_argument("runs", nargs="*")
     parser.add_argument("--seeds", type=int, nargs="+", help="每次训练一个编号，决定它打哪些开局。用过的不要再用")
-    parser.add_argument("--more", default="", help='再加给 training.joint 的参数，比如 "--handy 1 --last 12 --teach 12 --topic room"')
-    parser.add_argument("--fresh", action="store_true", help="用 CONFIRM11 的后一半")
+    parser.add_argument("--more", default="", help='再加给 training.joint（合成一个的网络是 training.onelearn train）的参数，比如 "--handy 1 --last 12 --teach 12 --topic room"')
+    parser.add_argument("--fresh", nargs="?", const="final", default=False, help="用没用过的那批开局")
     args = parser.parse_args()
     if args.what == "go":
         go(args.name, args.runs[0], args.seeds, args.more.split())

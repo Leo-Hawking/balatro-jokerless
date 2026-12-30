@@ -2,6 +2,7 @@
 
 import gzip
 import pickle
+from dataclasses import fields
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ from training import rounds  # noqa: E402
 from training.crew import Crew  # noqa: E402
 from training.encoding import DEVICE  # noqa: E402
 from training.models import PlayNet  # noqa: E402
+from training.onelearn import Train  # noqa: E402
 from training.rewards import worths  # noqa: E402
 from training.runner import HANDY  # noqa: E402
 from training.shopnet import ShopNet  # noqa: E402
@@ -23,10 +25,11 @@ from training.splits import CONFIRM11, TEST  # noqa: E402
 
 
 def test_the_two_halves_never_meet():
-    """平时考试用的一半、留着最后确认的一半，互不相交，也碰不到封存的那批。"""
-    usual, fresh = rounds.openings(), rounds.openings(fresh=True)
-    assert len(usual) == len(fresh) == 8192 and not {*usual} & {*fresh}
-    assert {*usual, *fresh} == {*CONFIRM11} and not {*CONFIRM11} & {*TEST}
+    """平时考试用的、确认第一版的、确认最终版的，互不相交，也碰不到封存的那批；存结果的文件也各是各的。"""
+    usual, fresh, final = (rounds.openings(x) for x in (False, True, "final"))
+    assert len(usual) == len(fresh) == len(final) == 8192 == len({*usual, *fresh, *final}) / 3
+    assert {*usual, *fresh} == {*CONFIRM11} and not {*usual, *fresh, *final} & {*TEST}
+    assert len({rounds.path("x", f) for f in (False, True, "final")}) == 3
 
 
 def test_versus_by_hand():
@@ -36,9 +39,11 @@ def test_versus_by_hand():
     assert far[0] == 1 and far[1] == pytest.approx(1.96 * np.std([0, 5, -1, 0], ddof=1) / 2)
 
 
-def test_go_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
-    """第一次训练在第 11 次更新以后断掉，第二次还没存档就断掉：前一个接着练，后一个重来；全做完以后再跑一遍，什么都不重做。"""
+@pytest.mark.parametrize("one", [False, True])
+def test_go_resumes_and_skips_finished_steps(one, tmp_path, monkeypatch):
+    """第一次训练在第 11 次更新以后断掉，第二次还没存档就断掉：前一个接着练，后一个重来；全做完以后再跑一遍，什么都不重做。起点是合成一个的网络，就换成 onelearn 练，别的一样。"""
     monkeypatch.setattr(rounds, "DATA", tmp_path)
+    monkeypatch.setattr(rounds, "snapshot", lambda name: {"one": {}} if one else {"net": {}, "shop": {}})
     monkeypatch.setattr(rounds, "OUT", tmp_path / "rounds")
     calls, merged, crash = [], [], {201: 11, 202: 0}
 
@@ -48,13 +53,20 @@ def test_go_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
         if what == "training.calibrate":
             (tmp_path / f"{cmd[4]}-fit").mkdir()
             return (tmp_path / f"{cmd[4]}-fit" / "policy_66.pt").touch()
-        cfg = rounds.Config(**{k: type(getattr(rounds.Config, k))(at(f"--{k}")) for k in ("start", "seed", "tag", "goal", "tarot")})
-        assert ("--resume" in cmd) == (tmp_path / cfg.name).exists()  # 目录在，又不是接着练，joint 会报错
-        (tmp_path / cfg.name).mkdir(exist_ok=True)
-        end = crash.pop(cfg.seed, 22)
-        for u in (11, 22):
+        assert what == ("training.onelearn" if one else "training.joint")
+        if one:  # 给的参数它都认得
+            assert cmd[4:6] == ["train", "T8-old-mean-fit"] and {n[2:] for n in cmd[6::2]} <= {f.name for f in fields(Train)} | {"last"}
+            seed, name = int(at("--seed")), f"T8-one-s{at('--seed')}-{at('--tag')}"
+        else:
+            cfg = rounds.Config(**{k: type(getattr(rounds.Config, k))(at(f"--{k}")) for k in ("start", "seed", "tag", "goal", "tarot")})
+            seed, name = cfg.seed, cfg.name
+        assert ("--resume" in cmd) == (tmp_path / name).exists()  # 目录在，又不是接着练，会报错
+        (tmp_path / name).mkdir(exist_ok=True)
+        whole = Train.updates if one else rounds.UPDATES
+        end = crash.pop(seed, whole)
+        for u in (11, whole):
             if u <= end:
-                (tmp_path / cfg.name / f"policy_{u}.pt").touch()
+                (tmp_path / name / f"policy_{u}.pt").touch()
 
     monkeypatch.setattr(rounds.subprocess, "run", fake)
     monkeypatch.setattr(rounds, "merge", lambda name, runs: merged.append((name, runs)))
@@ -63,8 +75,8 @@ def test_go_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
     trained = [c for c in calls if "--seed" in c]
     assert len(calls) == 6 and [c[c.index("--seed") + 1] for c in trained] == ["201", "201", "202", "202", "203"]
     assert [c[c.index("--resume") + 1] if "--resume" in c else "" for c in trained] == ["", "11", "", "", ""]
-    assert all(c[c.index("--start") + 1] == "T8-old-mean-fit" and c[c.index("--last") + 1] == "12" for c in trained)
-    runs = [f"T8-oldmeanfit-s{k}-r9" for k in (201, 202, 203)]
+    assert all("T8-old-mean-fit" in c and c[c.index("--last") + 1] == "12" for c in trained)
+    runs = [f"T8-{'one' if one else 'oldmeanfit'}-s{k}-r9" for k in (201, 202, 203)]
     assert merged == [("T8-r9-mean", runs), ("r9", ["T8-r9-mean"])]
     assert len([*tmp_path.glob("*-broken-*")]) == 1
     rounds.go("T8-old-mean", "r9", [201, 202, 203])

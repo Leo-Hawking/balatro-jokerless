@@ -1,5 +1,5 @@
-//! 蒙特卡洛（PLAN 8.2 节）：换成训练用的快速随机数以后，概率不变。
-//! 理论值全部手写自 PLAN 的表，不从模拟器读，免得自己证明自己。
+//! Monte Carlo (PLAN section 8.2): the fast random numbers used for training leave all probabilities unchanged.
+//! All theoretical values are written by hand from the tables in PLAN and never read from the simulator, which would only prove itself right.
 
 use crate::case::Gen;
 use balatro_engine::action::{Action, CardSet, Targets};
@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::Instant;
 
-/// 99.9% 置信区间
+/// 99.9% confidence interval
 const Z: f64 = 3.2905;
 
-/// 每个事件的次数，以及只要出现一次就算错的事
+/// How often each event happened, and things that count as an error if they happen even once
 #[derive(Default)]
 struct Tally {
     counts: BTreeMap<String, u64>,
@@ -32,7 +32,7 @@ impl Tally {
             None => drop(self.counts.insert(key.into(), n)),
         }
     }
-    /// 登记一条不变量，`ok` 为假时记一次违反
+    /// Registers an invariant; a violation is counted when `ok` is false
     fn never(&mut self, name: &'static str, ok: bool) {
         *self.broken.entry(name).or_default() += !ok as u64;
     }
@@ -41,7 +41,7 @@ impl Tally {
     }
 }
 
-/// 各线程用不同的随机数分头跑，再合计
+/// Runs on several threads with different random numbers and adds up the results
 fn sample(jobs: u64, trials: u64, seed: u64, each: impl Fn(&mut Fast, &mut Tally) + Sync) -> Tally {
     let mut total = Tally::default();
     std::thread::scope(|scope| {
@@ -70,7 +70,7 @@ struct Report {
     minimum: u64,
 }
 impl Report {
-    /// 比较一组事件。`expected` 是（计数的键，理论概率），`total` 是分母的键
+    /// Compares a group of events. `expected` holds (key of the count, theoretical probability), `total` is the key of the denominator
     fn check(&mut self, title: &str, t: &Tally, total: &str, expected: &[(&str, f64)]) {
         let n = t.get(total);
         for (key, p) in expected {
@@ -87,12 +87,12 @@ impl Report {
             self.row(title, key, n, &format!("{:.4}%", p * 100.0), &format!("{:.4}%", got * 100.0), &detail, ok && n >= self.minimum);
         }
     }
-    /// 除了列出的结果，不应出现同一前缀的其他结果
+    /// No other outcome with the same prefix may appear besides those listed
     fn only(&mut self, title: &str, t: &Tally, prefix: &str, count: usize) {
         let seen = t.counts.keys().filter(|k| k.starts_with(prefix)).count();
         self.row(title, &format!("{prefix}*: number of kinds"), 0, &count.to_string(), &seen.to_string(), "", seen == count);
     }
-    /// 一组结果等可能，共 `count` 种
+    /// A group of equally likely outcomes, `count` of them
     fn uniform(&mut self, title: &str, t: &Tally, total: &str, prefix: &str, count: usize) {
         self.only(title, t, prefix, count);
         let keys: Vec<&str> = t.counts.keys().filter(|k| k.starts_with(prefix)).map(|k| k.as_str()).collect();
@@ -116,7 +116,7 @@ impl Report {
 fn card(id: u32) -> Card {
     Card::new(id, Suit::ALL[id as usize % 4], 2 + (id % 13) as u8)
 }
-/// 干净的商店，钱足够多
+/// An empty shop and more than enough money
 fn shop() -> State {
     let mut s = State::new(&mut Fast(0));
     s.phase = Phase::Shop;
@@ -124,7 +124,7 @@ fn shop() -> State {
     s.deck.truncate(8);
     s
 }
-/// 只剩一张手牌，随便出一手就赢
+/// One card left in hand, and playing it wins
 fn last_hand(ante: i32, slot: Slot) -> State {
     let mut s = State::new(&mut Fast(0));
     (s.phase, s.ante, s.next_blind) = (Phase::Hand, ante, slot);
@@ -170,7 +170,7 @@ fn use_in_hand(c: Spectral, targets: Targets) -> impl Fn(&mut Fast) -> State + S
 
 fn single_events(r: &mut Report, n: u64, jobs: u64) {
     use Voucher::*;
-    // ---- 商店单卡
+    // ---- Single shop cards
     for (seed, title, vouchers, tarot) in [
         (1, "Single shop card", vec![], 1.0 / 2.0),
         (2, "With Tarot Merchant", vec![TarotMerchant], 9.6 / 13.6),
@@ -196,7 +196,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
         r.invariants(title, &t);
     }
 
-    // ---- 卡包种类。幻灵包只占 4.74%，要多抽才够数
+    // ---- Kinds of packs. Spectral Packs are only 4.74%, so more draws are needed
     let template = last_hand(1, Slot::Small);
     let t = sample(jobs, (n as f64 / 0.0474 / 2.0 * 1.002) as u64, 4, |rng, t| {
         let mut s = template.clone();
@@ -223,14 +223,14 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
             }
         }
     });
-    // 权重：前三类各 4+2+0.5，幻灵 0.6+0.3+0.07
+    // weights: 4+2+0.5 for each of the first three kinds, 0.6+0.3+0.07 for Spectral
     let all = 3.0 * 6.5 + 0.97;
     let kinds = [("Arcana pack", 6.5 / all), ("Celestial pack", 6.5 / all), ("Standard pack", 6.5 / all), ("Spectral pack", 0.97 / all), ("Buffoon pack", 0.0)];
     r.check("Kind of pack", &t, "Pack", &kinds);
     r.check("Size of the first three kinds of pack", &t, "First three kinds of pack", &[("Normal", 4.0 / 6.5), ("Jumbo", 2.0 / 6.5), ("Mega", 0.5 / 6.5)]);
     r.check("Size of Spectral packs", &t, "Spectral pack", &[("Normal Spectral pack", 0.6 / 0.97), ("Jumbo Spectral pack", 0.3 / 0.97), ("Mega Spectral pack", 0.07 / 0.97)]);
 
-    // ---- 卡包内容
+    // ---- What packs contain
     let held = [Consumable::Tarot(Tarot::Death), Consumable::Tarot(Tarot::TheHermit)];
     for (seed, title, b, held) in [
         (5, "Celestial pack", Booster::CelestialMega1, vec![]),
@@ -262,7 +262,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
         });
         r.invariants(title, &t);
         r.check(title, &t, "One pack card", &[("Black Hole", 0.0)]);
-        // 第一张在可用的牌里均匀：星球 9 种（另 3 种没打出过），塔罗 21 种去掉已有 2 种，幻灵 15 种
+        // the first card is uniform over the usable ones: 9 planets (3 more have not been played yet), 21 Tarots minus the 2 held, 15 Spectral cards
         let count = match b {
             Booster::CelestialMega1 => 9,
             Booster::ArcanaMega1 => 19,
@@ -298,7 +298,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
     r.check(title, &t, "One pack card", &enhancements);
     r.check(title, &t, "One pack card", &["Seal Gold", "Seal Red", "Seal Blue", "Seal Purple"].map(|k| (k, 0.05)));
 
-    // ---- 计分里的概率
+    // ---- Probabilities in scoring
     let play = |cards: &[Card], rng: &mut Fast| {
         let (mut levels, mut blind, mut dollars) = (Levels::default(), BlindState::new(Blind::SmallBlind), 0);
         let table = Table { levels: &mut levels, blind: &mut blind, dollars: &mut dollars };
@@ -339,7 +339,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
     });
     r.check("The Wheel", &t, "Cards drawn", &[("Face down", 1.0 / 7.0)]);
 
-    // ---- 幻灵牌
+    // ---- Spectral cards
     let aura = use_in_hand(Spectral::Aura, Targets::Set(1));
     let t = sample(jobs, n, 12, |rng, t| {
         t.add("Uses");
@@ -365,7 +365,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
     });
     r.uniform("Ouija", &t, "Uses", "Rank ", 13);
 
-    // ---- 开局和换底注
+    // ---- Start of a run and change of Ante
     let t = sample(jobs, n, 15, |rng, t| {
         let s = State::new(rng);
         t.add("Start of run");
@@ -380,7 +380,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
     r.invariants("Start of run", &t);
     for (seed, title, ante, tags) in [(16, "Ante 2", 1, true), (17, "Ante 8", 7, false)] {
         let mut template = last_hand(ante, Slot::Boss);
-        // 已有 Overstock 和 Overstock Plus 以外的二级券都不该出现
+        // with Overstock owned, no second-tier voucher other than Overstock Plus may appear
         template.vouchers = 1 << Overstock as u32;
         let t = sample(jobs, n, seed, |rng, t| {
             let mut s = template.clone();
@@ -400,7 +400,7 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
             r.uniform("Ante 8 Boss", &t, "Ante change", "bl_", 2);
         }
     }
-    // Boss 不重复：连续打完七个底注
+    // no repeated Boss while finishing seven Antes in a row
     let template = last_hand(1, Slot::Boss);
     let t = sample(jobs, n / 7, 18, |rng, t| {
         let mut s = State::new(rng);
@@ -416,9 +416,9 @@ fn single_events(r: &mut Report, n: u64, jobs: u64) {
     r.invariants("Boss", &t);
 }
 
-// ---------------------------------------------------------------- 整局统计
+// ---------------------------------------------------------------- Whole-game statistics
 
-/// 固定策略，只看能看到的东西：出当前牌型最大的一手，太小就弃牌，商店里能买就买
+/// A fixed policy that looks only at visible things: play the best hand available, discard if it is too small, buy whatever is affordable
 fn decide(s: &State) -> Action {
     let hand = &s.hand;
     match s.phase {
@@ -452,7 +452,7 @@ fn decide(s: &State) -> Action {
             }
             let enough = best.0 >= (s.target - s.chips) / s.hands_left as f64;
             if s.discards_left > 0 && !enough {
-                // 弃掉不在最好一手里的牌，靠右的先弃
+                // discard cards that are not part of the best hand, starting from the right
                 let mut drop: CardSet = forced;
                 for i in (0..hand.len()).rev() {
                     if drop.count_ones() < 5 && best.1 >> i & 1 == 0 {
@@ -477,7 +477,7 @@ fn decide(s: &State) -> Action {
                 let index = i as u8;
                 let targets = match item {
                     Item::Consumable(Consumable::Tarot(Tarot::Death)) => Targets::Ordered { change: 1, copy_from: 0 },
-                    // 只用加强牌的，不毁牌
+                    // only use cards that improve cards, never one that destroys them
                     Item::Consumable(Consumable::Tarot(Tarot::TheHangedMan)) => continue,
                     Item::Consumable(c) if c.targets().1 > 0 => Targets::Set((1 << c.targets().1) - 1),
                     _ => Targets::None,
@@ -493,7 +493,7 @@ fn decide(s: &State) -> Action {
 }
 
 const METRICS: [&str; 5] = ["Ante reached", "Rounds finished", "Money at the end", "Spectral packs seen", "Hands played"];
-/// 一局的结果：各项数值，以及到达的底注（9 表示通关）
+/// Result of one run: several numbers and the Ante reached (9 means a win)
 fn whole_game(scale: f64, rng: &mut impl Rng) -> ([f64; 5], usize) {
     let mut s = State::new(rng);
     s.score_scale = scale;
@@ -553,10 +553,10 @@ fn play_games(jobs: u64, games: u64, scale: f64, original: bool) -> Games {
     });
     total
 }
-/// 判定线（PLAN 没有规定，动手前定下）：两边差值的 99.9% 置信区间，
-/// 平均值要在 ±2% 以内，“至少到达某个底注”的比例要在 ±0.5 个百分点以内
+/// The limits (PLAN sets none; fixed before running), applied to the 99.9% confidence interval of the difference:
+/// averages must lie within ±2%, the share of games that reach a given Ante within ±0.5 percentage points
 fn whole_games(r: &mut Report, games: u64, jobs: u64) {
-    // 0.05 倍时资金的波动大，100 万局的置信区间本身就有 ±1.6%，判不了 2%，所以多打几倍
+    // at ×0.05 the money varies a lot: 1 million games give an interval of ±1.6%, too wide to judge 2%, so more games are played
     for (scale, times) in [(1.0, 1), (0.25, 1), (0.05, 4)] {
         let games = games * times;
         let (fast, original) = (play_games(jobs, games, scale, false), play_games(jobs, games, scale, true));
@@ -583,7 +583,7 @@ fn whole_games(r: &mut Report, games: u64, jobs: u64) {
     }
 }
 
-/// 返回是否全部通过。报告写到 `output`
+/// Returns whether everything passed. The report is written to `output`
 pub fn run(n: u64, games: u64, jobs: u64, output: Option<&std::path::Path>) -> bool {
     let start = Instant::now();
     let head = |last: &str| format!("| Item | Event | Count | {last} | Difference | Result |\n|---|---|---|---|---|---|---|\n");

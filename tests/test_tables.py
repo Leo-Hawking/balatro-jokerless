@@ -1,4 +1,4 @@
-"""L0：tables/ 与原版一致，并与 PLAN 第 7 节、8.2 节的数字一致。"""
+"""L0: tables/ agrees with the original and with the numbers in PLAN sections 7 and 8.2."""
 
 import json
 import os
@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "vendor" / "balatro_src"
 GAME = Path(os.environ.get("BALATRO_DIR", "/mnt/d/SteamLibrary/steamapps/common/Balatro"))
-needs_source = pytest.mark.skipif(not SRC.exists(), reason="vendor/ 里没有原版源码")
+needs_source = pytest.mark.skipif(not SRC.exists(), reason="the original source is missing in vendor/")
 
 
 def load(name):
@@ -24,12 +24,12 @@ def test_tables_are_fresh(tmp_path):
     )
     exported = {p.name: p.read_text() for p in tmp_path.glob("*.json")}
     committed = {p.name: p.read_text() for p in (ROOT / "tables").glob("*.json")}
-    del committed["hand_pairs_order.json"]  # 由游戏的 DLL 导出，见下一个测试
+    del committed["hand_pairs_order.json"]  # exported by the game's own DLL, see the next test
     assert exported == committed
 
 
 @needs_source
-@pytest.mark.skipif(not (GAME / "lua51.dll").exists(), reason="找不到游戏目录里的 lua51.dll")
+@pytest.mark.skipif(not (GAME / "lua51.dll").exists(), reason="no lua51.dll in the game folder")
 def test_hand_order_matches_game_dll(tmp_path):
     empty, out = tmp_path / "empty", tmp_path / "order.json"
     empty.touch()
@@ -57,7 +57,7 @@ def test_pool_sizes():
 
 
 def test_orders_are_unique():
-    """原版按 order 排序后再抽；有并列时顺序会不确定。"""
+    """The original sorts by order before drawing, so equal values would make the order uncertain."""
     for name in ["tarots", "planets", "spectrals", "vouchers", "boosters", "enhancements", "tags"]:
         orders = [row["order"] for row in load(name)]
         assert len(orders) == len(set(orders)), name

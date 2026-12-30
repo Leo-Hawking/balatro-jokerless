@@ -1,9 +1,9 @@
-//! 消耗牌、标签，以及商店和卡包里的东西。
+//! Consumables, tags, and what shops and packs contain.
 
 use crate::card::{Card, Edition};
 use crate::rules::*;
 
-/// 消耗牌。前三类顺序不能变，index() 依赖它
+/// A consumable. The order of the first three groups must not change, index() relies on it
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Consumable {
     Tarot(Tarot),
@@ -12,7 +12,7 @@ pub enum Consumable {
 }
 impl Consumable {
     pub const COUNT: usize = Tarot::ALL.len() + Planet::ALL.len() + Spectral::ALL.len();
-    /// 0 到 COUNT-1
+    /// 0 to COUNT-1
     pub fn index(self) -> usize {
         match self {
             Self::Tarot(t) => t as usize,
@@ -31,7 +31,7 @@ impl Consumable {
             Self::Spectral(s) => s.key(),
         }
     }
-    /// 选牌张数的下限和上限，(0, 0) 表示不用选牌
+    /// Least and most cards to select; (0, 0) means no selection
     pub fn targets(self) -> (usize, usize) {
         match self {
             Self::Tarot(t) => TAROT_TARGETS[t as usize],
@@ -48,14 +48,14 @@ impl Consumable {
     }
 }
 
-/// 商店单卡和卡包里的牌
+/// A single card in the shop or in a pack
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Card(Card),
     Consumable(Consumable),
 }
 impl Item {
-    /// 打折之后的价格（card.lua:369）。不考虑 Coupon
+    /// Price after discounts (card.lua:369), without Coupon Tags
     pub fn cost(&self, discount: f64) -> i64 {
         match self {
             Item::Consumable(c) => price(c.base_cost(), discount),
@@ -66,7 +66,7 @@ impl Item {
                     Some(Edition::Holo) => 3.0,
                     Some(Edition::Polychrome) => 5.0,
                 };
-                price(1.0 + extra, discount) // 游戏牌没有写价格时按 $1
+                price(1.0 + extra, discount) // playing cards have no price of their own and count as $1
             }
         }
     }
@@ -74,12 +74,12 @@ impl Item {
 pub fn price(base: f64, discount: f64) -> i64 {
     ((base + 0.5) * (100.0 - discount) / 100.0).floor().max(1.0) as i64
 }
-/// 卖价按打折后的现价算
+/// The selling price is based on the current, discounted price
 pub fn sell_price(c: Consumable, discount: f64) -> i64 {
     (Item::Consumable(c).cost(discount) / 2).max(1)
 }
 
-/// 摆在商店里的东西；`free` 是 Coupon 标签
+/// Something on offer in the shop; `free` marks a Coupon Tag
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offer<T> {
     pub item: T,
@@ -94,6 +94,6 @@ impl<T> Offer<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag {
     pub kind: TagKind,
-    /// Orbital 升级的牌型
+    /// The hand type an Orbital Tag upgrades
     pub hand: Option<HandKind>,
 }

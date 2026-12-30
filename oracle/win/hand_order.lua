@@ -1,5 +1,5 @@
--- 记录游戏自带 LuaJIT 2.0.5 用 pairs 遍历 G.GAME.hands 的顺序（见 docs/MECHANICS.md 第 19 条）。
--- 用法：oracle/win/run.sh oracle/win/hand_order.lua /dev/null tables/hand_pairs_order.json
+-- Records the order in which pairs goes through G.GAME.hands in the LuaJIT 2.0.5 of the game (see docs/MECHANICS.md item 19).
+-- Usage: oracle/win/run.sh oracle/win/hand_order.lua /dev/null tables/hand_pairs_order.json
 function localize() return '' end
 function HEX() return {} end
 function get_starting_params() return {} end

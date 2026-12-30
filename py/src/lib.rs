@@ -4,7 +4,7 @@ mod env;
 use balatro_engine::rng;
 use pyo3::prelude::*;
 
-/// 原版随机流，供对照测试使用
+/// The random streams of the original, for the comparison tests
 #[pyclass]
 struct Streams(rng::Streams);
 
@@ -20,11 +20,11 @@ impl Streams {
     fn roll(&mut self, key: &str) -> f64 {
         self.0.roll(key)
     }
-    /// 范围 1..=n
+    /// Range 1..=n
     fn pick(&mut self, key: &str, n: usize) -> usize {
         self.0.pick(key, n)
     }
-    /// 返回 1..=n 洗牌后的排列
+    /// Returns 1..=n in shuffled order
     fn shuffled(&mut self, key: &str, n: usize) -> Vec<usize> {
         let mut v: Vec<usize> = (1..=n).collect();
         self.0.shuffle(&mut v, key);

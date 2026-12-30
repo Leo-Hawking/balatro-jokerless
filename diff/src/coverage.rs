@@ -1,4 +1,4 @@
-//! 覆盖表（PLAN 8.1 节）：每一步按前后状态计数。
+//! Coverage table (PLAN section 8.1): every step is counted by the state before and after it.
 
 use balatro_engine::action::Action;
 use balatro_engine::card::Card;
@@ -11,25 +11,25 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Counts = BTreeMap<String, u64>;
 
 pub const SCENES: [&str; 17] = [
-    "牌组 0 张进入盲注",
-    "牌组张数少于手牌上限",
-    "牌组 0 张打开塔罗包",
-    "一回合抽光牌，分数够",
-    "一回合抽光牌，分数不够",
-    "Needle 加 Hieroglyph，出牌次数 1",
-    "Water 加 Petroglyph，弃牌次数 0",
-    "Manacle 加 Paint Brush",
-    "手牌上限不超过 2",
-    "先买优惠券再开包",
-    "先买优惠券再重置",
-    "先买优惠券再买单卡",
-    "槽位满时触发蓝封",
-    "槽位满时触发紫封",
-    "Tooth 扣成负数后进商店",
-    "Serpent 抽到牌库见底",
-    "走完八个底注",
+    "blind started with an empty deck",
+    "deck smaller than the hand limit",
+    "Arcana Pack opened with an empty deck",
+    "all cards drawn in one round, score reached",
+    "all cards drawn in one round, score not reached",
+    "The Needle with Hieroglyph, 1 hand",
+    "The Water with Petroglyph, 0 discards",
+    "The Manacle with Paint Brush",
+    "hand limit of 2 or less",
+    "voucher bought before opening a pack",
+    "voucher bought before a reroll",
+    "voucher bought before a single card",
+    "Blue Seal with full slots",
+    "Purple Seal with full slots",
+    "shop entered in debt after The Tooth",
+    "The Serpent empties the deck",
+    "all eight Antes completed",
 ];
-/// 影响局内的优惠券
+/// Vouchers that matter during a round
 const ROUND_VOUCHERS: [Voucher; 9] = [
     Voucher::Grabber,
     Voucher::NachoTong,
@@ -44,17 +44,17 @@ const ROUND_VOUCHERS: [Voucher; 9] = [
 const ROUND_BOSSES: [Blind; 3] = [Blind::TheNeedle, Blind::TheWater, Blind::TheManacle];
 
 pub fn combination(c: &Card) -> String {
-    format!("组合 {:?} {:?} {:?}", c.enhancement, c.edition, c.seal)
+    format!("combination {:?} {:?} {:?}", c.enhancement, c.edition, c.seal)
 }
 
-/// 一局的记录。边界场景每局最多记一次
+/// Record of one run. Each edge case counts at most once per run
 #[derive(Default)]
 pub struct Tracker {
     pub counts: Counts,
     scenes: BTreeSet<&'static str>,
-    /// 买下、还没跟着打完一个底注的优惠券
+    /// Vouchers bought, but not yet used through a whole Ante
     pending: Vec<Voucher>,
-    /// 这个商店里买过优惠券
+    /// A voucher was bought in this shop
     bought: bool,
 }
 impl Tracker {
@@ -63,33 +63,33 @@ impl Tracker {
     }
     fn scene(&mut self, i: usize) {
         if self.scenes.insert(SCENES[i]) {
-            self.add(format!("场景 {}", SCENES[i]));
+            self.add(format!("scene {}", SCENES[i]));
         }
     }
     fn used(&mut self, c: Consumable, phase: Phase, how: &str) {
-        self.add(format!("消耗牌 {} {how} {phase:?}", c.key()));
-        self.add("总数 使用消耗牌".into());
+        self.add(format!("consumable {} {how} {phase:?}", c.key()));
+        self.add("total consumables used".into());
     }
 
     pub fn record(&mut self, before: &State, action: Action, after: &State) {
-        self.add("总数 步数".into());
-        self.add(format!("动作 {}", format!("{action:?}").split(['(', ' ']).next().unwrap()));
+        self.add("total steps".into());
+        self.add(format!("action {}", format!("{action:?}").split(['(', ' ']).next().unwrap()));
         let slots_full = before.consumables.len() >= before.consumable_slots;
         let blind = before.blind.map(|b| b.blind);
         match action {
-            Action::UseConsumable { slot, .. } => self.used(before.consumables[slot as usize], before.phase, "槽位"),
+            Action::UseConsumable { slot, .. } => self.used(before.consumables[slot as usize], before.phase, "slot"),
             Action::BuyAndUse(i) => {
                 if let Item::Consumable(c) = before.shop[i as usize].item {
-                    self.used(c, before.phase, "买下即用");
+                    self.used(c, before.phase, "bought and used");
                 }
             }
             Action::PickFromPack { index, .. } => match before.pack[index as usize] {
-                Item::Consumable(c) => self.used(c, before.phase, "包里"),
-                Item::Card(_) => self.add("总数 从包里拿游戏牌".into()),
+                Item::Consumable(c) => self.used(c, before.phase, "in pack"),
+                Item::Card(_) => self.add("total playing cards taken from packs".into()),
             },
             Action::PlayBlind => self.start_round(before, after),
             Action::Play(set) => {
-                self.add(format!("Boss 手数 {}", blind.unwrap().key()));
+                self.add(format!("hands against {}", blind.unwrap().key()));
                 let cards: Vec<Card> = before.play_positions(set).into_iter().map(|i| before.hand[i]).collect();
                 let scoring = poker_hand(&cards).1;
                 for (i, c) in cards.iter().enumerate() {
@@ -98,7 +98,7 @@ impl Tracker {
                     }
                 }
                 if let Some(hand) = after.last_hand {
-                    self.add(format!("牌型 {}", hand.key()));
+                    self.add(format!("hand type {}", hand.key()));
                 }
             }
             Action::Discard(set) => {
@@ -119,8 +119,8 @@ impl Tracker {
         if let Phase::Pack(kind) = after.phase
             && !matches!(before.phase, Phase::Pack(_))
         {
-            self.add(format!("卡包 {kind:?}"));
-            self.add("总数 打开卡包".into());
+            self.add(format!("pack {kind:?}"));
+            self.add("total packs opened".into());
             if after.all_cards().next().is_none() && matches!(kind, BoosterKind::Arcana | BoosterKind::Spectral) {
                 self.scene(2);
             }
@@ -135,13 +135,13 @@ impl Tracker {
         }
         self.tags(before, action, after);
         if action == Action::Reroll {
-            self.add("总数 生成商店".into());
+            self.add("total shops generated".into());
         }
     }
 
     fn start_round(&mut self, before: &State, after: &State) {
         let n = before.all_cards().count();
-        self.add(format!("牌组张数 {n:02}"));
+        self.add(format!("deck size {n:02}"));
         let boss = before.upcoming(before.next_blind);
         if n == 0 {
             self.scene(0);
@@ -150,7 +150,7 @@ impl Tracker {
         }
         for v in ROUND_VOUCHERS {
             if before.has(v) && ROUND_BOSSES.contains(&boss) {
-                self.add(format!("优惠券组合 {} {}", v.key(), boss.key()));
+                self.add(format!("voucher with Boss {} {}", v.key(), boss.key()));
             }
         }
         if after.phase != Phase::Hand {
@@ -173,7 +173,7 @@ impl Tracker {
     fn end_round(&mut self, before: &State, action: Action, after: &State, slots_full: bool) {
         self.bought = false;
         let won = matches!(after.phase, Phase::Shop | Phase::Won);
-        self.add(format!("总数 {}", if won { "赢下回合" } else { "输掉回合" }));
+        self.add(format!("total {}", if won { "rounds won" } else { "rounds lost" }));
         if won && before.deck.is_empty() {
             self.scene(3);
         }
@@ -186,7 +186,7 @@ impl Tracker {
         if after.phase != Phase::Shop {
             return;
         }
-        self.add("总数 生成商店".into());
+        self.add("total shops generated".into());
         let Action::Play(set) = action else { return };
         let held = before.hand.iter().enumerate().filter(|(i, _)| set >> i & 1 == 0).map(|(_, c)| c);
         let blue = held.into_iter().any(|c| c.seal == Some(Seal::Blue) && !c.debuffed);
@@ -199,12 +199,12 @@ impl Tracker {
         }
         if before.next_blind == Slot::Boss {
             for v in std::mem::take(&mut self.pending) {
-                self.add(format!("优惠券 {}", v.key()));
+                self.add(format!("voucher {}", v.key()));
             }
         }
     }
 
-    /// 标签消失就是生效了
+    /// A tag that is gone has taken effect
     fn tags(&mut self, before: &State, action: Action, after: &State) {
         let mut had: Vec<TagKind> = before.tags.iter().map(|t| t.kind).collect();
         if action == Action::SkipBlind {
@@ -216,13 +216,13 @@ impl Tracker {
             }
         }
         for t in had {
-            self.add(format!("标签 {}", t.key()));
-            self.add("总数 标签生效".into());
+            self.add(format!("tag {}", t.key()));
+            self.add("total tags used".into());
         }
     }
 }
 
-/// 覆盖表的一项要求：每个对象最少多少次
+/// One requirement of the coverage table: how often each item must appear at least
 fn requirements() -> Vec<(&'static str, u64, Vec<String>)> {
     let mut consumables = vec![];
     let everywhere = [Phase::BlindSelect, Phase::Hand, Phase::Shop]
@@ -232,7 +232,7 @@ fn requirements() -> Vec<(&'static str, u64, Vec<String>)> {
         let needs_hand = c.targets().1 > 0 || (matches!(c, Consumable::Spectral(_)));
         for phase in everywhere.clone() {
             if !needs_hand || matches!(phase, Phase::Hand | Phase::Pack(BoosterKind::Arcana | BoosterKind::Spectral)) {
-                consumables.push(format!("消耗牌 {} 槽位 {phase:?}", c.key()));
+                consumables.push(format!("consumable {} slot {phase:?}", c.key()));
             }
         }
         let pack = match c {
@@ -240,9 +240,9 @@ fn requirements() -> Vec<(&'static str, u64, Vec<String>)> {
             Consumable::Planet(_) => BoosterKind::Celestial,
             Consumable::Spectral(_) => BoosterKind::Spectral,
         };
-        consumables.push(format!("消耗牌 {} 包里 {:?}", c.key(), Phase::Pack(pack)));
+        consumables.push(format!("consumable {} in pack {:?}", c.key(), Phase::Pack(pack)));
         if c.targets().1 == 0 && !matches!(c, Consumable::Spectral(_)) {
-            consumables.push(format!("消耗牌 {} 买下即用 Shop", c.key()));
+            consumables.push(format!("consumable {} bought and used Shop", c.key()));
         }
     }
     let blinds = Blind::ALL.into_iter().filter(|&b| !BLIND_BANNED[b as usize]);
@@ -256,46 +256,46 @@ fn requirements() -> Vec<(&'static str, u64, Vec<String>)> {
         }
     }
     vec![
-        ("消耗牌", 100, consumables),
-        ("Boss 手数", 1000, blinds.map(|b| format!("Boss 手数 {}", b.key())).collect()),
+        ("consumable", 100, consumables),
+        ("hands against", 1000, blinds.map(|b| format!("hands against {}", b.key())).collect()),
         (
-            "优惠券",
+            "voucher",
             100,
             Voucher::ALL
                 .into_iter()
                 .filter(|&v| !VOUCHER_BANNED[v as usize])
-                .map(|v| format!("优惠券 {}", v.key()))
+                .map(|v| format!("voucher {}", v.key()))
                 .collect(),
         ),
         (
-            "优惠券组合",
+            "voucher with Boss",
             100,
             ROUND_VOUCHERS
                 .iter()
-                .flat_map(|v| ROUND_BOSSES.map(|b| format!("优惠券组合 {} {}", v.key(), b.key())))
+                .flat_map(|v| ROUND_BOSSES.map(|b| format!("voucher with Boss {} {}", v.key(), b.key())))
                 .collect(),
         ),
-        ("牌组张数", 100, (0..=50).map(|n| format!("牌组张数 {n:02}")).collect()),
+        ("deck size", 100, (0..=50).map(|n| format!("deck size {n:02}")).collect()),
         (
-            "标签",
+            "tag",
             100,
             TagKind::ALL
                 .into_iter()
                 .filter(|&t| !TAG_BANNED[t as usize])
-                .map(|t| format!("标签 {}", t.key()))
+                .map(|t| format!("tag {}", t.key()))
                 .collect(),
         ),
-        ("组合", 100, combos),
-        ("牌型", 100, HandKind::ALL.iter().map(|h| format!("牌型 {}", h.key())).collect()),
-        ("场景", 100, SCENES.iter().map(|s| format!("场景 {s}")).collect()),
+        ("combination", 100, combos),
+        ("hand type", 100, HandKind::ALL.iter().map(|h| format!("hand type {}", h.key())).collect()),
+        ("scene", 100, SCENES.iter().map(|s| format!("scene {s}")).collect()),
         (
-            "总数",
+            "total",
             10_000,
-            ["生成商店", "打开卡包", "使用消耗牌", "标签生效"].map(|k| format!("总数 {k}")).to_vec(),
+            ["shops generated", "packs opened", "consumables used", "tags used"].map(|k| format!("total {k}")).to_vec(),
         ),
     ]
 }
-/// 本挑战里能用的消耗牌
+/// Consumables that can be used in this challenge
 fn usable(c: Consumable) -> bool {
     use Spectral::*;
     match c {
@@ -307,18 +307,18 @@ fn usable(c: Consumable) -> bool {
     }
 }
 
-/// 打印覆盖表，返回是否全部达标
+/// Prints the coverage table and returns whether every requirement is met
 pub fn report(counts: &Counts, short: bool) -> bool {
     let mut all_met = true;
     for (name, minimum, keys) in requirements() {
         let get = |k: &String| counts.get(k).copied().unwrap_or(0);
         let least = keys.iter().min_by_key(|k| get(k)).unwrap();
         let missing: Vec<_> = keys.iter().filter(|k| get(k) < minimum).collect();
-        println!("{name}：{} 项，每项至少 {minimum} 次；最少的是「{least}」{} 次", keys.len(), get(least));
+        println!("{name}: {} items, at least {minimum} times each; the rarest is {least}, {} times", keys.len(), get(least));
         if !missing.is_empty() {
             all_met = false;
-            println!("  未达标 {} 项：", missing.len());
-            missing.iter().take(if short { 12 } else { usize::MAX }).for_each(|k| println!("    {k}：{}", get(k)));
+            println!("  {} not met:", missing.len());
+            missing.iter().take(if short { 12 } else { usize::MAX }).for_each(|k| println!("    {k}: {}", get(k)));
         }
     }
     all_met

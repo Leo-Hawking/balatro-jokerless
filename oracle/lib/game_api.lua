@@ -1,5 +1,5 @@
--- 原版驱动和真机 mod 共用：判断局面是否稳定、导出状态、执行动作。要在原版代码加载完以后 require。
--- list 是生成 JSON 数组的函数，raw_pairs 是没有改写过的 pairs。
+-- Shared by the original driver and the mod for the real game: tells whether the position is stable, exports the state, carries out actions. Require it only after the original code has been loaded.
+-- list is a function that makes a JSON array; raw_pairs is pairs before it was changed.
 return function(list, raw_pairs)
 local S = G.STATES
 local decision = {
@@ -15,11 +15,11 @@ local function busy()
   return nil
 end
 local function outcome()
-  -- 先看判输：输掉底注 8 的 Boss 时，原版也会把 won 设为真（state_events.lua:111）
+  -- look for a loss first: when the Boss of Ante 8 is lost, the original sets won to true as well (state_events.lua:111)
   if G.STATE == S.GAME_OVER then return 'lost' end
   if G.GAME.won then return 'won' end
 end
----------------------------------------------------------------- 导出状态
+---------------------------------------------------------------- Exporting the state
 local function dump_card(c)
   local a = c.ability
   local playing = a.set == 'Default' or a.set == 'Enhanced'
@@ -90,54 +90,54 @@ local function dump()
   }
 end
 
----------------------------------------------------------------- 动作
+---------------------------------------------------------------- Actions
 local function check(ok, why) if not ok then error({ illegal = why }, 0) end end
 local function phase(...)
   for _, p in ipairs { ... } do if decision[G.STATE] == p then return end end
-  check(false, '当前阶段是 ' .. tostring(decision[G.STATE]))
+  check(false, 'the current phase is ' .. tostring(decision[G.STATE]))
 end
--- 交给原版的按钮检查函数，按钮可用时它会留下 config.button
+-- ask the original's own check for the button; it leaves config.button set if the button can be used
 local function button(func, card)
   local e = { config = { ref_table = card, button = 'pending' }, states = {}, children = {},
     UIBox = { states = {}, alignment = { offset = {} } } }
   for i = 1, 2 do e.children[i] = { children = { { config = {} } } } end
   G.FUNCS[func](e)
-  check(e.config.button, func .. ' 不允许')
+  check(e.config.button, func .. ' does not allow it')
   return e
 end
 local function pick(area, i, what)
   local c = area and area.cards and type(i) == 'number' and area.cards[i]
-  check(c, '没有第 ' .. tostring(i) .. ' 张' .. what)
+  check(c, 'there is no ' .. what .. ' number ' .. tostring(i))
   return c
 end
--- 选中手牌。positions 是当前手牌里的位置（从 1 起），次序就是想要的从左到右的次序。
+-- Selects cards in hand. positions are places in the current hand (from 1), in the order wanted from left to right.
 local function highlight(positions)
   G.hand:unhighlight_all()
   positions = positions or {}
   local slots, cards, seen = {}, {}, {}
   for i, p in ipairs(positions) do
-    cards[i] = pick(G.hand, p, '手牌')
-    check(not seen[p], '重复选牌'); seen[p] = true
+    cards[i] = pick(G.hand, p, 'card in hand')
+    check(not seen[p], 'a card is selected twice'); seen[p] = true
     slots[i] = p
   end
-  check(#cards <= G.hand.config.highlighted_limit, '选牌太多')
+  check(#cards <= G.hand.config.highlighted_limit, 'too many cards selected')
   for _, c in ipairs(G.hand.highlighted) do
     local included = false
     for _, d in ipairs(cards) do included = included or c == d end
-    check(included, '必须包含被强制选中的牌')
+    check(included, 'the forced card must be selected')
   end
   table.sort(slots)
-  for i, slot in ipairs(slots) do G.hand.cards[slot] = cards[i] end -- 相当于玩家拖动换位
+  for i, slot in ipairs(slots) do G.hand.cards[slot] = cards[i] end -- same as the player dragging cards around
   G.hand:align_cards()
   for _, c in ipairs(cards) do
     if not c.highlighted then G.hand:add_to_highlighted(c, true) end
   end
 end
--- 消耗牌的目标。不用选牌的消耗牌不碰手牌
+-- Targets of a consumable. One that needs no selection leaves the hand alone
 local function aim(card, targets)
   local c = card.ability.consumeable
   if c and (c.max_highlighted or card.ability.name == 'Aura') then return highlight(targets) end
-  check(not targets or #targets == 0, '这张牌不用选目标')
+  check(not targets or #targets == 0, 'this card takes no targets')
 end
 local function in_pack() phase('tarot_pack', 'spectral_pack', 'planet_pack', 'standard_pack') end
 
@@ -148,7 +148,7 @@ function actions.play_blind()
 end
 function actions.skip_blind()
   phase 'blind_select'
-  check(G.GAME.blind_on_deck ~= 'Boss', 'Boss 不能跳过')
+  check(G.GAME.blind_on_deck ~= 'Boss', 'the Boss cannot be skipped')
   G.FUNCS.skip_blind({ UIBox = G.blind_select_opts[G.GAME.blind_on_deck:lower()] })
 end
 function actions.reroll_boss() phase 'blind_select'; G.FUNCS.reroll_boss(button 'reroll_boss_button') end
@@ -162,40 +162,40 @@ function actions.discard(a)
 end
 function actions.buy_card(a)
   phase 'shop'
-  local e = button('can_buy', pick(G.shop_jokers, a.index, '单卡'))
-  check(G.FUNCS.check_for_buy_space(e.config.ref_table), '没有空位')
+  local e = button('can_buy', pick(G.shop_jokers, a.index, 'card in the shop'))
+  check(G.FUNCS.check_for_buy_space(e.config.ref_table), 'no free slot')
   G.FUNCS.buy_from_shop(e)
 end
 function actions.buy_and_use(a)
   phase 'shop'
-  local card = pick(G.shop_jokers, a.index, '单卡')
-  check(card.ability.consumeable, '不是消耗牌')
+  local card = pick(G.shop_jokers, a.index, 'card in the shop')
+  check(card.ability.consumeable, 'not a consumable')
   local e = button('can_buy_and_use', card)
   e.config.id = 'buy_and_use'
   G.FUNCS.buy_from_shop(e)
 end
-function actions.buy_voucher(a) phase 'shop'; G.FUNCS.use_card(button('can_redeem', pick(G.shop_vouchers, a.index, '优惠券'))) end
-function actions.open_pack(a) phase 'shop'; G.FUNCS.use_card(button('can_open', pick(G.shop_booster, a.index, '卡包'))) end
+function actions.buy_voucher(a) phase 'shop'; G.FUNCS.use_card(button('can_redeem', pick(G.shop_vouchers, a.index, 'voucher'))) end
+function actions.open_pack(a) phase 'shop'; G.FUNCS.use_card(button('can_open', pick(G.shop_booster, a.index, 'pack'))) end
 function actions.reroll() phase 'shop'; G.FUNCS.reroll_shop(button 'can_reroll') end
 function actions.leave_shop() phase 'shop'; G.FUNCS.toggle_shop() end
 function actions.pick(a)
   in_pack()
-  local card = pick(G.pack_cards, a.index, '包里的牌')
+  local card = pick(G.pack_cards, a.index, 'card in the pack')
   aim(card, a.targets)
   G.FUNCS.use_card(button(card.ability.consumeable and 'can_use_consumeable' or 'can_select_card', card))
 end
 function actions.skip_pack()
   in_pack()
-  check(G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1], '卡包还没有牌')
-  -- 不用 can_skip_booster：手牌为空时原版会卡死，见 docs/DIVERGENCES.md
+  check(G.pack_cards and G.pack_cards.cards and G.pack_cards.cards[1], 'the pack has no cards yet')
+  -- can_skip_booster is not used: the original freezes when the hand is empty, see docs/DIVERGENCES.md
   G.FUNCS.skip_booster({ config = {} })
 end
 function actions.use(a)
-  local card = pick(G.consumeables, a.index, '消耗牌')
+  local card = pick(G.consumeables, a.index, 'consumable')
   aim(card, a.targets)
   G.FUNCS.use_card(button('can_use_consumeable', card))
 end
-function actions.sell(a) G.FUNCS.sell_card(button('can_sell_card', pick(G.consumeables, a.index, '消耗牌'))) end
+function actions.sell(a) G.FUNCS.sell_card(button('can_sell_card', pick(G.consumeables, a.index, 'consumable'))) end
 
 
 return { decision = decision, busy = busy, outcome = outcome, dump = dump, dump_card = dump_card, copy = copy,

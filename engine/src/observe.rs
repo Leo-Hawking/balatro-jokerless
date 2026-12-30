@@ -1,15 +1,17 @@
-//! 玩家能看到的局面（PLAN 6.7 节）。训练和搜索只能从这里取信息。
+//! What the player can see (PLAN section 6.7). Training and search may only take information from here.
 //!
-//! 看不到的：牌库顺序、暗牌是哪张、没露面的优惠券和 Orbital 牌型、随机数状态。
-//! 不直接列在 `Observation` 里的东西，都不算公开。
+//! Not visible: the order of the deck, which card a hidden card is, vouchers and Orbital hand types not yet shown, and the state of the random numbers.
+//! The place of a hidden card in both sort orders is visible; everything that follows from it is in `maybe`.
+//! Anything not listed in `Observation` is not public.
 
 use crate::card::{Card, Edition, Suit};
 use crate::game::{Phase, Slot, State};
+use crate::guess::{Guess, hidden};
 use crate::item::{Consumable, Item, Tag, sell_price};
 use crate::rules::*;
 use crate::score::Levels;
 
-/// 一张看得见的牌。没有创建序号：序号会透露牌的来历
+/// A visible card. It has no creation number: that would tell where the card came from
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Face {
     pub suit: Suit,
@@ -28,7 +30,7 @@ impl From<&Card> for Face {
 }
 
 impl Face {
-    /// 排序用。包含全部字段，值相同的牌一定完全相同
+    /// For sorting. Covers every field, so cards with the same value are exactly alike
     fn key(&self) -> u32 {
         let Face { suit, rank, enhancement, edition, seal, played_this_ante, debuffed } = *self;
         let some = |x: Option<u8>| x.map_or(0, |x| x as u32 + 1);
@@ -45,11 +47,14 @@ impl Face {
     }
 }
 
-/// 一张手牌；`face` 是 None 表示暗牌
+/// How many guesses are given for hidden cards
+pub const VERSIONS: usize = 12;
+
+/// A card in hand; `face` is None for a hidden card
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandCard {
     pub face: Option<Face>,
-    /// Cerulean Bell 强制选中
+    /// Must be selected because of Cerulean Bell
     pub forced: bool,
 }
 
@@ -77,19 +82,19 @@ pub struct Observation {
     pub score_scale: f64,
 
     pub next_blind: Slot,
-    /// 本底注的三个盲注和目标分
+    /// The three blinds of this Ante and their targets
     pub blinds: [Blind; 3],
     pub targets: [f64; 3],
-    /// 正在打的盲注的目标分，不在局内是 0
+    /// Target of the blind being played, 0 outside a round
     pub target: f64,
     pub skip_tags: [TagKind; 2],
-    /// 跳盲标签是 Orbital 时，升级哪个牌型
+    /// The hand type an Orbital Tag would upgrade
     pub orbital: [Option<HandKind>; 2],
     pub boss_rerolled: bool,
     pub bosses_used: [u8; Blind::ALL.len()],
-    /// The Eye：本回合出过的牌型
+    /// The Eye: hand types already played this round
     pub eye_used: u16,
-    /// The Mouth：本回合锁定的牌型
+    /// The Mouth: the hand type locked in this round
     pub mouth_hand: Option<HandKind>,
 
     pub hands_left: i32,
@@ -99,15 +104,17 @@ pub struct Observation {
     pub round_hands: i32,
     pub round_discards: i32,
     pub hand_size: i32,
-    /// 上面这个数里 Juggle 临时加的部分
+    /// How much of the number above is temporary, from a Juggle Tag
     pub extra_hand_size: i32,
 
-    /// 看得见的牌在前，暗牌全部排在最后。动作里的手牌位置按这个顺序数
+    /// Visible cards first, hidden cards last. Hand positions in actions follow this order
     pub hand: Vec<HandCard>,
+    /// What the hidden cards in hand can be: [`VERSIONS`] equally likely guesses, each naming every hidden card in turn. Empty without hidden cards
+    pub maybe: Vec<Vec<Face>>,
     pub deck_count: usize,
-    /// 没见到的牌：牌库，加上手里和弃牌堆里的暗牌。已排序，不透露顺序
+    /// Cards not seen yet: the deck plus the hidden cards in hand and in the discard pile. Sorted, so the order gives nothing away
     pub unseen: Vec<Face>,
-    /// 弃牌堆里看得见的牌，已排序
+    /// The visible cards of the discard pile, sorted
     pub discard: Vec<Face>,
     pub discard_hidden: usize,
 
@@ -120,16 +127,16 @@ pub struct Observation {
     pub unused_discards: u32,
     pub skips: u32,
 
-    /// 消耗牌和卖价
+    /// Consumables and what they sell for
     pub consumables: Vec<(Consumable, i64)>,
     pub consumable_slots: usize,
     pub last_used: Option<Consumable>,
     pub vouchers: u32,
-    /// 本底注的优惠券；第一个商店之前还没露面
+    /// This Ante's voucher; not shown before the first shop
     pub voucher: Option<Voucher>,
     pub tags: Vec<Tag>,
 
-    /// 商店里的东西和价格
+    /// What is in the shop and what it costs
     pub shop: Vec<(Goods, i64)>,
     pub shop_vouchers: Vec<(Voucher, i64)>,
     pub shop_packs: Vec<(Booster, i64)>,
@@ -140,22 +147,37 @@ pub struct Observation {
 }
 
 impl State {
-    /// 本底注的优惠券露过面没有。之后每次更换都紧接着开商店，所以只有第一个商店之前没露面
+    /// Whether this Ante's voucher has been shown. Every later change is followed by a shop at once, so it is unknown only before the first shop
     pub fn voucher_known(&self) -> bool {
         self.round >= 2 || (self.round == 1 && self.blind.is_none())
     }
-    /// 选盲注界面上写着的 Orbital 牌型
+    /// The Orbital hand type written on the blind-select screen
     pub fn orbital_shown(&self, slot: Slot) -> Option<HandKind> {
         let i = slot as usize;
         let offered = self.skip_tags.get(i) == Some(&TagKind::Orbital);
         self.orbital.iter().find(|(ante, _)| offered && *ante == self.ante).map(|(_, hands)| hands[i])
     }
-    /// 手里的暗牌
-    pub fn hidden_hand(&self) -> impl Iterator<Item = usize> {
-        (0..self.hand.len()).filter(|&i| self.hand[i].hidden)
+    /// Cards not seen yet, without the bottom of the deck whose place is already public. Sorted by creation number, so their place stays secret
+    pub fn unseen(&self) -> Vec<Card> {
+        let hidden = self.hand.iter().chain(&self.discard).filter(|c| c.hidden);
+        let all = self.deck[self.known_bottom..].iter().chain(hidden);
+        let mut all: Vec<Card> = all.map(|&c| Card { hidden: false, face_down: false, forced: false, could: 0, ..c }).collect();
+        all.sort_unstable_by_key(|c| c.id);
+        all
+    }
+    /// See `Observation::maybe`. Lines up all possibilities and takes them at even steps, so the same position always gives the same guesses
+    fn maybe(&self) -> Vec<Vec<Face>> {
+        let at = hidden(&self.hand);
+        if at.is_empty() {
+            return vec![];
+        }
+        let pool = self.unseen();
+        let guess = Guess::new(&self.hand, &at, &pool);
+        let one = |v: usize| guess.pick((v as f64 + 0.5) / VERSIONS as f64, |n| v % n);
+        (0..VERSIONS).map(|v| one(v).into_iter().map(|j| (&pool[j]).into()).collect()).collect()
     }
 
-    /// `order`：依次列出每张手牌的真实位置，暗牌在最后，见 `Env`
+    /// `order`: the real position of every card in hand, hidden cards last, see `Env`
     pub fn observe(&self, order: &[u8]) -> Observation {
         debug_assert!(order.is_sorted_by_key(|&i| self.hand[i as usize].hidden));
         let hidden = self.hand.iter().chain(&self.discard).filter(|c| c.hidden);
@@ -194,6 +216,7 @@ impl State {
                 .map(|&i| &self.hand[i as usize])
                 .map(|c| HandCard { face: (!c.hidden).then(|| c.into()), forced: c.forced })
                 .collect(),
+            maybe: self.maybe(),
             deck_count: self.deck.len(),
             unseen,
             discard_hidden: self.discard.len() - discard.len(),

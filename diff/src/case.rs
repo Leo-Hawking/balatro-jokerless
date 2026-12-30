@@ -1,11 +1,11 @@
-//! 随机生成一手牌的局面，并让模拟器计分。
+//! Generates random hands to score and lets the simulator score them.
 
 use balatro_engine::card::{Card, Edition, Suit};
 use balatro_engine::rng::{Fast, Rng, Streams};
 use balatro_engine::rules::{Blind, Enhancement, HandKind, Planet, Seal};
 use balatro_engine::score::{BlindState, Levels, Table, hook_discards, score};
 
-/// 计分会用到的随机流
+/// The random streams that scoring uses
 pub const STREAMS: [&str; 4] = ["hook", "lucky_mult", "lucky_money", "glass"];
 
 #[derive(Clone, Debug)]
@@ -28,7 +28,7 @@ pub struct Outcome {
     pub mult: f64,
     pub total: f64,
     pub dollars: i64,
-    /// 这个牌型计分后的等级
+    /// Level of this hand type after scoring
     pub level: u32,
     pub hooked: Vec<usize>,
     pub shattered: Vec<usize>,
@@ -46,7 +46,7 @@ impl Gen {
     pub fn one<T: Copy>(&mut self, all: &[T]) -> T {
         all[self.below(all.len())]
     }
-    /// 在给定的点数和花色里随机一张；一半的牌是素的
+    /// A random card from the given ranks and suits; half of the cards are plain
     pub fn card(&mut self, id: u32, ranks: &[u8], suits: &[Suit]) -> Card {
         let mut c = Card::new(id, self.one(suits), self.one(ranks));
         if self.chance(0.6) {
@@ -59,22 +59,22 @@ impl Gen {
     }
 }
 
-/// `blind` 由调用方给，便于成批使用同一个盲注
+/// `blind` comes from the caller, so that many hands in a row can share it
 pub fn random_case(seed: u64, blind: Blind) -> Case {
     let mut g = Gen(Fast(seed));
     let name: String = (0..8).map(|_| g.one(b"123456789ABCDEFGHIJKLMNPQRSTUVWXYZ") as char).collect();
 
-    // 纯随机的牌大多是高牌和对子，所以常常限制点数和花色，让大牌型也常见
+    // fully random cards are mostly high cards and pairs, so ranks and suits are often limited to make better hands common too
     let ranks: Vec<u8> = match g.below(5) {
         0 => (2..=14).collect(),
         1 => vec![2 + g.below(13) as u8],
         2 => (0..2).map(|_| 2 + g.below(13) as u8).collect(),
         3 => (0..3).map(|_| 2 + g.below(13) as u8).collect(),
-        _ => vec![], // 顺子，下面单独处理
+        _ => vec![], // straights are handled below
     };
     let suits = if g.chance(0.4) { vec![g.one(&Suit::ALL)] } else { Suit::ALL.to_vec() };
     let count = if g.chance(0.6) { 5 } else { 1 + g.below(5) };
-    let low = 1 + g.below(11) as u8; // 11 起的顺子会绕回，不成立
+    let low = 1 + g.below(11) as u8; // a straight starting at 11 or higher would wrap around, which does not count
     let mut order: Vec<u8> = (low..low + 5).map(|r| if r == 1 { 14 } else if r > 14 { r - 13 } else { r }).collect();
     g.0.shuffle(&mut order, "");
 

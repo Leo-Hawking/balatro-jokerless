@@ -1,3 +1,3 @@
-//! 从 `tables/*.json` 生成的数值和枚举，见 build.rs。
+//! Values and enums generated from `tables/*.json`, see build.rs.
 
 include!(concat!(env!("OUT_DIR"), "/rules.rs"));

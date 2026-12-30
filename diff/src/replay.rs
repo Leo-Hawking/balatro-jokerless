@@ -1,4 +1,4 @@
-//! 整局回放：同一个种子、同一串动作，每一步比较全部状态。对局编号决定种子和动作，可以单独重跑。
+//! Replays of whole runs: the same seed and the same actions, with the full state compared after every step. The run's number determines seed and actions, so it can be repeated alone.
 
 use crate::case::Gen;
 use crate::coverage::{Counts, Tracker, report};
@@ -20,18 +20,18 @@ pub struct Options {
     pub steps: u64,
     pub jobs: u64,
     pub seed: u64,
-    /// 只跑这一局，并打印每一步
+    /// Only this run, printing every step
     pub game: Option<u64>,
-    /// 原版动画的倍速。4 是游戏自带的最高速度
+    /// Speed of the original's animations. 4 is the fastest setting in the game
     pub speed: u64,
 }
 
-/// 手牌太多时不枚举全部动作，组合数会爆炸
+/// With more cards than this in hand, not all actions are listed: there would be far too many
 const MAX_ENUMERATED_HAND: usize = 12;
-/// pseudorandom_element 从空表里取时的出错位置
+/// Where the original fails when pseudorandom_element picks from an empty table
 const EMPTY_PICK_CRASH: &str = "misc_functions.lua:266";
 const MAX_STEPS_PER_GAME: usize = 600;
-/// 步数达到这么多时，覆盖表也必须达标
+/// From this many steps on, the coverage table must be met as well
 const COVERAGE_STEPS: u64 = 1_000_000;
 
 struct Game<'a> {
@@ -43,11 +43,11 @@ struct Game<'a> {
     tracker: Tracker,
     steps: u64,
     verbose: bool,
-    /// 尽快跳到 Boss
+    /// Skip to the Boss as fast as possible
     rush: bool,
-    /// 开包练习：每个包里反复换消耗牌来用
+    /// Pack practice: keep using changing consumables inside every pack
     drill: bool,
-    /// 原版已经崩溃，进程不能再用
+    /// The original has crashed, and its process cannot be used any more
     crashed: bool,
 }
 type Outcome<T = ()> = Result<T, String>;
@@ -56,7 +56,7 @@ impl Game<'_> {
     fn ask(&mut self, m: &Value) -> Outcome<Value> {
         let mut reply = self.oracle.request(m);
         if reply["ok"] != true {
-            return Err(format!("原版拒绝 {m}\n  {reply}"));
+            return Err(format!("the original refused {m}\n  {reply}"));
         }
         Ok(reply["state"].take())
     }
@@ -67,35 +67,35 @@ impl Game<'_> {
         }
         Err(diff.iter().take(12).map(|d| format!("  {d}")).collect::<Vec<_>>().join("\n"))
     }
-    /// 改造局面后，模拟器从原版的状态接着走
+    /// After the position is changed, the simulator goes on from the original's state
     fn change(&mut self, m: Value) -> Outcome {
         if self.verbose {
-            println!("改造 {m}");
+            println!("change {m}");
         }
         let scale = m["state"]["score_scale"].as_f64().unwrap_or(self.state.score_scale);
         let theirs = self.ask(&m)?;
         self.state = import(&theirs, scale);
         self.streams = import_streams(&self.seed, &theirs);
-        self.same(&theirs).map_err(|e| format!("读入改造后的局面\n{e}"))
+        self.same(&theirs).map_err(|e| format!("reading the changed position\n{e}"))
     }
-    /// 没结束的局面必须有合法动作，而且枚举结果和逐个检查一致
+    /// A run that is not over must have legal actions, and the list must agree with the check of single actions
     fn check_actions(&mut self) -> Outcome {
         if self.state.hand.len() > MAX_ENUMERATED_HAND {
             return Ok(());
         }
         let all = self.state.legal_actions();
         if all.is_empty() {
-            return Err("没有合法动作".into());
+            return Err("no legal action".into());
         }
         let a = choose(&mut self.gen_, &self.state, &mut vec![]);
-        if all.contains(&a) { Ok(()) } else { Err(format!("legal_actions() 漏了 {a:?}")) }
+        if all.contains(&a) { Ok(()) } else { Err(format!("legal_actions() misses {a:?}")) }
     }
     fn step(&mut self) -> Outcome {
         self.check_actions()?;
         let mut rejected = vec![];
         let mut action = choose(&mut self.gen_, &self.state, &mut rejected);
         if self.drill && matches!(self.state.phase, Phase::Pack(_)) {
-            // 先用槽位里的牌，用不了再决定拿牌还是跳过
+            // use what is in the slots first; only if that is impossible, pick a card or skip
             let uses = (0..50).map(|_| choose(&mut self.gen_, &self.state, &mut vec![]));
             action = uses.into_iter().find(|a| matches!(a, Action::UseConsumable { .. })).unwrap_or(action);
         }
@@ -113,9 +113,9 @@ impl Game<'_> {
             let m = command(&self.state, a);
             let reply = self.oracle.request(&m);
             if !reply["illegal"].is_string() {
-                return Err(format!("模拟器认为 {a:?} 非法（{:?}），原版回复 ok={} {}；消耗牌 {:?}", self.state.check(a), reply["ok"], reply["error"], self.state.consumables));
+                return Err(format!("the simulator calls {a:?} illegal ({:?}), the original replied ok={} {}; consumables {:?}", self.state.check(a), reply["ok"], reply["error"], self.state.consumables));
             }
-            *self.tracker.counts.entry("总数 两边都判非法".into()).or_default() += 1;
+            *self.tracker.counts.entry("total illegal on both sides".into()).or_default() += 1;
         }
         let m = command(&self.state, action);
         if self.verbose {
@@ -124,19 +124,19 @@ impl Game<'_> {
         let before = self.state.clone();
         self.state.step(action, &mut self.streams).map_err(|e| e.0.to_string())?;
         let context = |e: String| {
-            format!("第 {} 步 {action:?}\n  之前：{:?} 底注 {} {:?} 资金 {} 手牌 {} 牌库 {}\n{e}",
+            format!("step {} {action:?}\n  before: {:?} Ante {} {:?} money {} hand {} deck {}\n{e}",
                 self.steps + 1, before.phase, before.ante, before.blind.map(|b| b.blind), before.dollars, before.hand.len(), before.deck.len())
         };
         let theirs = self.oracle.request(&m);
-        // 手牌和牌库都空时 Cerulean Bell 无牌可选，原版直接崩溃，见 docs/DIVERGENCES.md
+        // with both hand and deck empty, Cerulean Bell has no card to force and the original crashes, see docs/DIVERGENCES.md
         let crashed = theirs["error"].as_str().is_some_and(|e| e.contains(EMPTY_PICK_CRASH));
         if crashed && self.state.phase == Phase::Lost && self.state.blind.is_some_and(|b| b.blind == Blind::CeruleanBell) {
-            *self.tracker.counts.entry("总数 Cerulean Bell 空手牌时原版崩溃".into()).or_default() += 1;
+            *self.tracker.counts.entry("total crashes of the original with Cerulean Bell and an empty hand".into()).or_default() += 1;
             self.crashed = true;
             return Ok(());
         }
         if theirs["ok"] != true {
-            return Err(context(format!("  原版拒绝：{} {}", theirs["illegal"], theirs["error"])));
+            return Err(context(format!("  the original refused: {} {}", theirs["illegal"], theirs["error"])));
         }
         self.same(&theirs["state"]).map_err(context)?;
         self.steps += 1;
@@ -145,13 +145,13 @@ impl Game<'_> {
     }
 
     fn run(&mut self, index: u64, speed: u64) -> Outcome {
-        // 从头随机打、从改造过的局面开始、边界场景、开包练习，各占四分之一
+        // a quarter each: random play from the start, from a changed position, edge cases, pack practice
         let kind = index % 4;
         let scale = if kind == 0 { SCALES[(index / 4) as usize % SCALES.len()] } else { 1e-9 };
         let m = json!({"cmd": "start", "seed": self.seed, "speed": speed, "score_scale": scale});
         let theirs = self.ask(&m)?;
         self.state.score_scale = scale;
-        self.same(&theirs).map_err(|e| format!("开局\n{e}"))?;
+        self.same(&theirs).map_err(|e| format!("start\n{e}"))?;
         if kind > 0 {
             while self.state.phase != Phase::Shop {
                 if self.state.phase.is_over() {
@@ -197,21 +197,21 @@ fn play_game<'a>(oracle: &'a mut Oracle, o: &Options, index: u64) -> (Game<'a>, 
     let state = State::new(&mut streams);
     let (tracker, verbose) = (Tracker::default(), o.game.is_some());
     let mut game = Game { oracle, gen_, seed, state, streams, tracker, steps: 0, verbose, rush: false, drill: false, crashed: false };
-    // 读不懂原版的状态也算不一致，不能让整批停下
+    // a state of the original that cannot be read also counts as different and must not stop the whole batch
     let result = catch_unwind(AssertUnwindSafe(|| game.run(index, o.speed)));
     let result = result.unwrap_or_else(|e| {
         let text = e.downcast_ref::<String>().cloned().or(e.downcast_ref::<&str>().map(|s| s.to_string()));
-        Err(format!("第 {} 步之后程序出错：{}", game.steps, text.unwrap_or_default()))
+        Err(format!("the program failed after step {}: {}", game.steps, text.unwrap_or_default()))
     });
     (game, result)
 }
 
-/// 返回是否全部通过
+/// Returns whether everything passed
 pub fn run(root: &Path, o: Options) -> bool {
     let start = Instant::now();
     if let Some(index) = o.game {
         let (_, result) = play_game(&mut Oracle::new(root), &o, index);
-        println!("{}", result.as_ref().err().map_or("没有差异", |e| e));
+        println!("{}", result.as_ref().err().map_or("no difference", |e| e));
         return result.is_ok();
     }
     let (next, steps, stop) = (AtomicU64::new(0), AtomicU64::new(0), AtomicBool::new(false));
@@ -233,7 +233,7 @@ pub fn run(root: &Path, o: Options) -> bool {
                         total.1.extend(result.err().map(|e| (index, e)));
                         stop.store(total.1.len() >= 20, Relaxed);
                         drop(total);
-                        oracle = Oracle::new(root); // 出过错的进程不再用
+                        oracle = Oracle::new(root); // a process that has failed is not used again
                     }
                 }
             });
@@ -243,10 +243,10 @@ pub fn run(root: &Path, o: Options) -> bool {
     failures.sort();
     let met = report(&counts, o.steps >= 200_000);
     for (index, e) in failures.iter().take(8) {
-        println!("---- 对局 {index} 不一致（加 --game {index} 重跑）\n{e}");
+        println!("---- run {index} is different (repeat it with --game {index})\n{e}");
     }
     println!(
-        "{} 局，{} 步，{} 局不一致；用时 {:.0} 秒，{} 个进程，{} 倍速",
+        "{} runs, {} steps, {} runs different; {:.0} seconds, {} processes, speed {}",
         next.load(Relaxed),
         steps.load(Relaxed),
         failures.len(),
@@ -254,9 +254,9 @@ pub fn run(root: &Path, o: Options) -> bool {
         o.jobs,
         o.speed
     );
-    for (k, n) in counts.iter().filter(|(k, _)| k.starts_with("总数") || k.starts_with("动作")) {
-        println!("  {k}：{n}");
+    for (k, n) in counts.iter().filter(|(k, _)| k.starts_with("total") || k.starts_with("action")) {
+        println!("  {k}: {n}");
     }
-    println!("覆盖表{}", if met { "全部达标" } else { "没有全部达标" });
+    println!("coverage table: {}", if met { "all met" } else { "not all met" });
     failures.is_empty() && (met || o.steps < COVERAGE_STEPS)
 }

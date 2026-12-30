@@ -1,4 +1,4 @@
-"""M6：Python 接口。信息泄露的主要测试在 engine/tests/leak.rs，这里从 Python 一侧再查一遍。"""
+"""M6: the Python interface. The main tests for leaks are in engine/tests/leak.rs; this checks again from the Python side."""
 
 import random
 
@@ -9,14 +9,14 @@ FLIPS = ["bl_house", "bl_wheel", "bl_fish", "bl_mark"]
 
 
 def choose(rng, env):
-    """先选动作种类，再选参数。"""
+    """Picks the kind of action first, then its arguments."""
     actions = env.legal_actions()
     kind = rng.choice(sorted({a[0] for a in actions}))
     return rng.choice([a for a in actions if a[0] == kind])
 
 
 def view(env):
-    """repr 能区分 1、1.0 和 True，比 == 严格。"""
+    """repr tells 1, 1.0 and True apart, so it is stricter than ==."""
     return repr((env.observe(), env.legal_actions()))
 
 
@@ -36,13 +36,33 @@ def test_resampling_changes_nothing_visible():
             hidden += None in env.observe()["hand"]
             action = choose(rng, env)
             kinds.add(action[0])
-            other.step(action)  # 动作在重抽后的局面里同样合法
-            assert view(env) == before  # 副本走棋不影响原局面
+            other.step(action)  # the action is just as legal in the resampled position
+            assert view(env) == before  # moving in the copy does not affect the original position
             reward, done, events = env.step(action)
             assert reward == (("won",) in events) and done == (events[-1:] in ([("won",)], [("lost",)]))
         assert env.legal_actions() == []
         wins += reward
     assert hidden > 300 and wins > 20 and len(kinds) == 15, (hidden, wins, kinds)
+
+
+def test_face_down_cards_are_guessed_from_sorting():
+    env, n, sure = Env(0), 0, 0
+    for game in range(300):
+        env.reset(game)
+        env.step(("skip_blind",)), [env.step(("skip_pack",)) for _ in range(9) if env.observe()["phase"].endswith("_pack")]
+        if env.observe()["next_blind"] == "Big":
+            env.step(("skip_blind",)), [env.step(("skip_pack",)) for _ in range(9) if env.observe()["phase"].endswith("_pack")]
+        env.set_boss("bl_fish")
+        env.step(("play_blind",))
+        assert env.observe()["maybe"] == []
+        if env.step(("play", 1))[1]:
+            continue
+        o = env.observe()
+        dark = o["hand"].count(None)
+        assert dark and len(o["maybe"]) == 12 and all(len(v) == dark and set(v) <= set(o["unseen"]) for v in o["maybe"])
+        assert all([c[1] for c in v] == sorted((c[1] for c in v), reverse=True) for v in o["maybe"])  # from high to low
+        n, sure = n + 1, sure + (len(set(map(tuple, o["maybe"]))) == 1)
+    assert n > 250 and sure > 20, (n, sure)
 
 
 def test_same_seed_same_game():
@@ -88,6 +108,10 @@ def test_start_state():
     env.step(("play_blind",))
     assert len(env.observe()["hand"]) == 10
 
+    o = Env(3, {"ante": 5, "dollars": 9}).observe()
+    assert (o["ante"], o["round"], o["dollars"], o["next_blind"], sum(o["bosses_used"].values())) == (5, 12, 9, "Small", 5)
+    assert o["targets"][0] == Env(3, {"ante": 5}).observe()["targets"][0] > Env(3).observe()["targets"][0] and o["voucher"]
+
     env = Env(3, {"deck": []})
     assert env.step(("play_blind",))[:2] == (0, True)
 
@@ -98,11 +122,13 @@ def test_start_state():
         {"vouchers": ["v_antimatter", "v_blank"]},
         {"vouchers": ["v_blank", "v_blank"]},
         {"levels": {"Pair": 0}},
-        {"levels": {"对子": 2}},
+        {"levels": {"Twins": 2}},
         {"consumables": ["c_pluto"] * 3},
         {"consumables": ["c_judgement"]},
         {"consumables": ["c_sigil"]},
         {"cards": []},
+        {"ante": 0},
+        {"ante": 9},
     ]:
         with pytest.raises(ValueError):
             Env(1, bad)

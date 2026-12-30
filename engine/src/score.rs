@@ -1,16 +1,16 @@
-//! 出一手牌：牌型判断、计分、Boss 的影响。步骤编号见 docs/MECHANICS.md 的 Scoring 一节。
+//! Playing a hand: which hand type it is, its score, and what the Boss does. For the step numbers see "Scoring" in docs/MECHANICS.md.
 
 use crate::card::{Card, Edition, Suit};
 use crate::rng::Rng;
 use crate::rules::*;
 
-/// 幸运牌的两个概率写在原版代码里（card.lua:984、card.lua:1068），不在表里
+/// Both Lucky Card chances are written in the original code (card.lua:984, card.lua:1068), not in the tables
 const LUCKY_MULT_CHANCE: f64 = 1.0 / 5.0;
 const LUCKY_MONEY_CHANCE: f64 = 1.0 / 15.0;
 /// card.lua:1071
 const GOLD_SEAL_DOLLARS: f64 = 3.0;
 
-/// 各牌型的等级，下标是 HandKind
+/// Level of each hand type, indexed by HandKind
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Levels(pub [u32; HandKind::ALL.len()]);
 impl Default for Levels {
@@ -19,7 +19,7 @@ impl Default for Levels {
     }
 }
 impl Levels {
-    /// 当前等级的基础筹码和倍率
+    /// Base chips and mult at the current level
     pub fn base(&self, hand: HandKind) -> (f64, f64) {
         let (i, steps) = (hand as usize, self.0[hand as usize] as f64 - 1.0);
         (
@@ -29,20 +29,20 @@ impl Levels {
     }
 }
 
-/// 当前盲注，以及和出牌有关的记录
+/// The current blind and what has to be remembered about hands played
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BlindState {
     pub blind: Blind,
-    /// The Eye：本回合出过的牌型，第 n 位对应 HandKind 的第 n 个
+    /// The Eye: hand types already played this round; bit n stands for the n-th HandKind
     pub eye_used: u16,
-    /// The Mouth：本回合锁定的牌型
+    /// The Mouth: the hand type locked in this round
     pub mouth_hand: Option<HandKind>,
 }
 impl BlindState {
     pub fn new(blind: Blind) -> Self {
         Self { blind, eye_used: 0, mouth_hand: None }
     }
-    /// 这手牌能不能得分（blind.lua:519）；能的话记下牌型
+    /// Whether this hand may score (blind.lua:519); if so, its type is remembered
     fn allow(&mut self, hand: HandKind, cards: usize) -> bool {
         if cards < BLIND_MIN_CARDS[self.blind as usize] {
             return false;
@@ -60,9 +60,9 @@ impl BlindState {
     }
 }
 
-/// 判断牌型，返回牌型和计分牌的位置（第 n 位是第 n 张）。最多 5 张，不能为空
+/// Finds the hand type and the scoring cards (bit n is the n-th card). At most 5 cards, never empty
 pub fn poker_hand(cards: &[Card]) -> (HandKind, u8) {
-    assert!((1..=5).contains(&cards.len()), "一手牌是 1 到 5 张");
+    assert!((1..=5).contains(&cards.len()), "a hand has 1 to 5 cards");
     let mut count = [0u8; 15];
     let mut stones = 0u8;
     for (i, c) in cards.iter().enumerate() {
@@ -72,7 +72,7 @@ pub fn poker_hand(cards: &[Card]) -> (HandKind, u8) {
     let flush = full && Suit::ALL.iter().any(|&s| cards.iter().all(|c| c.flushes_as(s)));
     let straight = full && is_straight(&count);
 
-    // 恰好有 n 张的最大点数
+    // the highest rank held exactly n times
     let top = |n: u8| (2..=14).rev().find(|&r| count[r] == n);
     let (five, four, three, pair) = (top(5), top(4), top(3), top(2));
     let second_pair = pair.and_then(|p| (2..p).rev().find(|&r| count[r] == 2));
@@ -109,13 +109,13 @@ pub fn poker_hand(cards: &[Card]) -> (HandKind, u8) {
     } else if pair.is_some() {
         (Pair, positions(pair))
     } else {
-        // 没有对子时点数互不相同，不会出现平局
+        // without a pair all ranks differ, so there are no ties
         (HighCard, positions(top(1)))
     };
     (hand, scoring | stones)
 }
 
-/// 5 张点数互不相同且相连；A 可以当 1
+/// 5 different ranks in a row; the ace can also count as 1
 fn is_straight(count: &[u8; 15]) -> bool {
     let mut ranks = 0u16;
     for (r, &n) in count.iter().enumerate() {
@@ -123,11 +123,11 @@ fn is_straight(count: &[u8; 15]) -> bool {
             ranks |= 1 << r;
         }
     }
-    ranks |= ranks >> 14 << 1; // A 同时放到 1
+    ranks |= ranks >> 14 << 1; // the ace also counts as 1
     (1..=10).any(|low| ranks >> low & 0b11111 == 0b11111)
 }
 
-/// The Hook：从剩下的手牌里选最多 2 张弃掉，返回它们的位置（步骤 1）
+/// The Hook: picks up to 2 of the remaining cards to discard and returns their positions (step 1)
 pub fn hook_discards(held: &[Card], rng: &mut impl Rng) -> Vec<usize> {
     let mut order: Vec<usize> = (0..held.len()).collect();
     order.sort_by_key(|&i| held[i].id);
@@ -140,28 +140,28 @@ pub fn hook_discards(held: &[Card], rng: &mut impl Rng) -> Vec<usize> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Score {
     pub hand: HandKind,
-    /// 被 Boss 判为不得分时，筹码和倍率都是 0
+    /// If the Boss rules that the hand does not score, chips and mult are both 0
     pub chips: f64,
     pub mult: f64,
-    /// 碎掉的玻璃牌位置
+    /// Positions of the Glass Cards that broke
     pub shattered: u8,
 }
 impl Score {
-    /// 步骤 12
+    /// Step 12
     pub fn total(&self) -> f64 {
         (self.chips * self.mult).floor()
     }
 }
 
-/// 出一手牌时会被改动的部分
+/// What playing a hand can change
 pub struct Table<'a> {
     pub levels: &'a mut Levels,
     pub blind: &'a mut BlindState,
     pub dollars: &'a mut i64,
 }
 
-/// 给一手牌计分。`played` 从左到右；`held` 是 The Hook 弃牌之后剩下的手牌；
-/// `observatory` 是槽位里的星球牌，没买 Observatory 时传空。
+/// Scores a hand. `played` goes from left to right; `held` is what is left in hand after The Hook has discarded;
+/// `observatory` holds the planets in the slots, and is empty without the Observatory voucher.
 pub fn score(
     played: &[Card],
     held: &[Card],
@@ -216,9 +216,9 @@ pub fn score(
     Score { hand, chips, mult, shattered }
 }
 
-/// 让倍率最高的出牌顺序（PLAN 6.4 节），返回原位置。
-/// 一张计分牌把倍率 m 变成 a*m + b，按 b/(a-1) 从大到小排；a = 1 的放最左，相同时保持原顺序。
-/// 幸运牌的 +20 按期望值算。背面朝下的牌放最左，不让顺序透露牌面。
+/// The order of play with the highest mult (PLAN section 6.4), as original positions.
+/// A scoring card turns mult m into a*m + b; sort by b/(a-1), largest first. Cards with a = 1 go to the left; equal cards keep their order.
+/// The +20 of a Lucky Card counts with its expected value. Face-down cards go to the left, so the order does not give away what they are.
 pub fn play_order(cards: &[Card]) -> Vec<usize> {
     let weight = |c: &Card| {
         if c.face_down || c.debuffed {
@@ -248,12 +248,12 @@ pub fn play_order(cards: &[Card]) -> Vec<usize> {
     order
 }
 
-/// 红封多触发一次
+/// A Red Seal triggers the card once more
 fn triggers(card: &Card) -> usize {
     if card.seal == Some(Seal::Red) { 2 } else { 1 }
 }
 
-/// 一张计分牌触发一次（步骤 7、8）
+/// One trigger of a scoring card (steps 7 and 8)
 fn trigger(card: &Card, chips: &mut f64, mult: &mut f64, dollars: &mut i64, rng: &mut impl Rng) {
     if !card.is_stone() {
         *chips += RANK_CHIPS[card.rank as usize];
@@ -288,7 +288,7 @@ mod tests {
     use super::*;
     use crate::rng::Streams;
 
-    /// "SA HK" → 牌
+    /// "SA HK" → cards
     fn cards(text: &str) -> Vec<Card> {
         text.split_whitespace()
             .enumerate()
@@ -311,17 +311,17 @@ mod tests {
             ("SA HA D2 SA S2", FullHouse, 0b11111),
             ("SA S2 S3 S4 S9", Flush, 0b11111),
             ("SA H2 S3 S4 S5", Straight, 0b11111),
-            ("SQ HK SA S2 S3", HighCard, 0b00100), // 不能绕回
+            ("SQ HK SA S2 S3", HighCard, 0b00100), // no wrapping around
             ("SA HA D2 SA S3", ThreeOfAKind, 0b01011),
             ("SA HA D2 S9 H2", TwoPair, 0b10111),
             ("S3 HA D2 S9 H2", Pair, 0b10100),
-            ("SA SK SQ SJ", HighCard, 0b0001), // 不满 5 张
+            ("SA SK SQ SJ", HighCard, 0b0001), // fewer than 5 cards
         ] {
             assert_eq!(poker_hand(&cards(text)), (hand, scoring), "{text}");
         }
     }
 
-    /// 与原版驱动的一次输出相同：对子 2 级，玻璃、幸运、石头、红封钢铁、Observatory
+    /// Same as one output of the original driver: a level-2 pair with Glass, Lucky, Stone, a Red Seal Steel Card and Observatory
     #[test]
     fn combined_example() {
         let mut played = cards("SA HA H3");

@@ -116,6 +116,7 @@ Decides what `observe()` reveals (PLAN section 6.7).
 | Face-down cards in the deck view | cardarea.lua:42, UI:513, UI:3264, UI:3295 | Face-down cards in hand still count as "not drawn", with only their number shown separately. The remaining deck therefore does not reveal which cards they are |
 | Discarding a face-down card | cardarea.lua:38, SE:307 | It goes to the discard pile without being turned over and still counts as not drawn in the deck view; the mark is cleared only when the next round starts. The simulator reveals it when the round ends. Only the shop lies in between, so there is no difference |
 | Changing face-down cards with Tarot cards, Sigil or Ouija | card.lua:1108, card.lua:1148, card.lua:1229, card.lua:1260, card.lua:4113 | Cards are turned over before the change, which shows their face. Turning over also clears the face-down mark, so the deck view has one card fewer. This counts as revealed |
+| Sorting face-down cards | cardarea.lua:577, card.lua:950 | The hand can be sorted by rank or by suit at any time, and face-down cards are sorted along with the others. Their place in both orders, among the visible cards and among themselves, is therefore public |
 | This Ante's voucher | game.lua:3125, SE:263 | Shown only in the shop. Invisible before the first shop; afterwards every change is followed immediately by a shop |
 | Hand for the Orbital Tag | tag.lua:108, UI:1506 | Shown only when the skip tag is Orbital |
 

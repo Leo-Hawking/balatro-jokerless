@@ -1,9 +1,10 @@
-//! 无小丑挑战模拟器。规则来源见 docs/MECHANICS.md。
+//! Simulator of the Jokerless challenge. For where each rule comes from see docs/MECHANICS.md.
 
 pub mod action;
 pub mod card;
 pub mod env;
 pub mod game;
+pub mod guess;
 pub mod item;
 pub mod observe;
 pub mod rng;

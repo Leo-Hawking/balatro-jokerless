@@ -1,4 +1,4 @@
-//! 把 tables/*.json（从原版导出）变成 Rust 常量，规则数值不手抄。
+//! Turns tables/*.json (exported from the original) into Rust constants, so no rule value is copied by hand.
 
 use serde_json::Value;
 use std::{env, fmt::Write, fs, path::Path};
@@ -6,7 +6,7 @@ use std::{env, fmt::Write, fs, path::Path};
 fn load(name: &str) -> Vec<Value> {
     match load_any(name) {
         Value::Array(rows) => rows,
-        _ => panic!("{name} 应当是数组"),
+        _ => panic!("{name} should be an array"),
     }
 }
 fn load_any(name: &str) -> Value {
@@ -18,18 +18,18 @@ fn load_any(name: &str) -> Value {
 fn text<'a>(row: &'a Value, field: &str) -> &'a str {
     row[field].as_str().unwrap()
 }
-/// 数字字段；没有就用默认值
+/// A number field, or the default if it is missing
 fn num(row: &Value, field: &str, default: f64) -> f64 {
     row[field].as_f64().unwrap_or(default)
 }
-/// "Two Pair"、"polychrome" → "TwoPair"、"Polychrome"
+/// "Two Pair", "polychrome" → "TwoPair", "Polychrome"
 fn camel(name: &str) -> String {
     name.split([' ', '_'])
         .map(|w| w[..1].to_uppercase() + &w[1..])
         .collect::<String>()
         .replace('\'', "")
 }
-/// 生成一个枚举，带 ALL（按表中顺序）和 key()（原版的名字）
+/// Generates an enum with ALL (in table order) and key() (the original name)
 fn enumeration(out: &mut String, name: &str, doc: &str, items: &[(String, String)]) {
     let list: Vec<_> = items.iter().map(|(v, _)| format!("{name}::{v}")).collect();
     let variants: Vec<_> = items.iter().map(|(v, _)| v.as_str()).collect();
@@ -37,7 +37,7 @@ fn enumeration(out: &mut String, name: &str, doc: &str, items: &[(String, String
     writeln!(
         out,
         "/// {doc}\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[repr(u8)]\npub enum {name} {{ {} }}\n\
-         impl {name} {{\n    pub const ALL: [Self; {}] = [{}];\n    /// 原版里的名字\n    \
+         impl {name} {{\n    pub const ALL: [Self; {}] = [{}];\n    /// Name in the original\n    \
          pub const fn key(self) -> &'static str {{ {keys:?}[self as usize] }}\n}}",
         variants.join(", "),
         items.len(),
@@ -49,7 +49,7 @@ fn floats(rows: impl Iterator<Item = f64>) -> String {
     format!("{:?}", rows.collect::<Vec<_>>())
 }
 
-/// 生成一个数组常量
+/// Generates an array constant
 fn array(out: &mut String, name: &str, kind: &str, values: impl Iterator<Item = String>) {
     let list: Vec<_> = values.collect();
     writeln!(out, "pub const {name}: [{kind}; {}] = [{}];", list.len(), list.join(", ")).unwrap();
@@ -66,7 +66,7 @@ fn main() {
 
     let hands = load("hands");
     let items: Vec<_> = hands.iter().map(|h| (camel(text(h, "key")), text(h, "key").into())).collect();
-    enumeration(&mut out, "HandKind", "牌型，从大到小", &items);
+    enumeration(&mut out, "HandKind", "Hand types, best first", &items);
     for field in ["s_chips", "l_chips", "s_mult", "l_mult"] {
         let values = floats(hands.iter().map(|h| h[field].as_f64().unwrap()));
         writeln!(out, "pub const HAND_{}: [f64; {}] = {values};", field.to_uppercase(), hands.len()).unwrap();
@@ -84,11 +84,11 @@ fn main() {
         face[card["rank"].as_u64().unwrap() as usize] = num(card, "sort_face", 0.0);
         chips[card["rank"].as_u64().unwrap() as usize] = card["chips"].as_f64().unwrap();
     }
-    writeln!(out, "/// 下标是点数，2 到 14（A）\npub const RANK_CHIPS: [f64; 15] = {chips:?};").unwrap();
+    writeln!(out, "/// Indexed by rank, 2 to 14 (ace)\npub const RANK_CHIPS: [f64; 15] = {chips:?};").unwrap();
 
     writeln!(
         out,
-        "/// 手牌排序用的值，见 card.rs\npub const SORT_FACE: [f64; 15] = {face:?};\n\
+        "/// Values for sorting the hand, see card.rs\npub const SORT_FACE: [f64; 15] = {face:?};\n\
          pub const SORT_SUIT: [f64; 4] = {suit:?};\npub const SORT_ORIGIN: [f64; 4] = {origin:?};"
     )
     .unwrap();
@@ -112,8 +112,8 @@ fn main() {
         .iter()
         .map(|e| (camel(text(e, "key").strip_prefix("m_").unwrap()), text(e, "key").into()))
         .collect();
-    enumeration(&mut out, "Enhancement", "强化", &items);
-    // 默认值与 card.lua:275 一致
+    enumeration(&mut out, "Enhancement", "Enhancements", &items);
+    // default values as in card.lua:275
     for (name, field, default) in [
         ("BONUS", "bonus", 0.0),
         ("MULT", "mult", 0.0),
@@ -137,31 +137,31 @@ fn main() {
     }
 
     let seals: Vec<_> = load("seals").iter().map(|s| (text(s, "key").into(), text(s, "key").into())).collect();
-    enumeration(&mut out, "Seal", "蜡封", &seals);
+    enumeration(&mut out, "Seal", "Seals", &seals);
 
     let blinds = load("blinds");
     let items: Vec<_> = blinds.iter().map(|b| (camel(text(b, "name")), text(b, "key").into())).collect();
-    enumeration(&mut out, "Blind", "盲注", &items);
+    enumeration(&mut out, "Blind", "Blinds", &items);
     let suits: Vec<_> = blinds
         .iter()
         .map(|b| b["debuff"]["suit"].as_str().map_or("None".into(), |s| format!("Some(crate::card::Suit::{s})")))
         .collect();
     writeln!(
         out,
-        "/// 让整个花色失效的 Boss\npub const BLIND_SUIT: [Option<crate::card::Suit>; {}] = [{}];",
+        "/// Bosses that debuff a whole suit\npub const BLIND_SUIT: [Option<crate::card::Suit>; {}] = [{}];",
         blinds.len(),
         suits.join(", ")
     )
     .unwrap();
     let faces: Vec<_> = blinds.iter().map(|b| b["debuff"]["is_face"] == "face").collect();
-    writeln!(out, "/// 让人头牌失效的 Boss\npub const BLIND_FACE: [bool; {}] = {faces:?};", blinds.len()).unwrap();
+    writeln!(out, "/// Bosses that debuff face cards\npub const BLIND_FACE: [bool; {}] = {faces:?};", blinds.len()).unwrap();
     let sizes: Vec<_> = blinds.iter().map(|b| b["debuff"]["h_size_ge"].as_u64().unwrap_or(0)).collect();
-    writeln!(out, "/// 至少要出几张牌\npub const BLIND_MIN_CARDS: [usize; {}] = {sizes:?};", blinds.len()).unwrap();
+    writeln!(out, "/// Fewest cards that have to be played\npub const BLIND_MIN_CARDS: [usize; {}] = {sizes:?};", blinds.len()).unwrap();
 
     let planets = load("planets");
     let items: Vec<_> = planets.iter().map(|p| (camel(text(p, "name")), text(p, "key").into())).collect();
-    enumeration(&mut out, "Planet", "星球牌", &items);
-    // 按牌型下标找星球：planets.json 里每张星球对应一个牌型
+    enumeration(&mut out, "Planet", "Planet cards", &items);
+    // The planet of each hand type: every row of planets.json names one hand type
     let targets: Vec<_> = planets
         .iter()
         .map(|p| format!("HandKind::{}", camel(text(&p["config"], "hand_type"))))
@@ -176,13 +176,13 @@ fn main() {
 
     let tarots = load("tarots");
     let spectrals = load("spectrals");
-    enumeration(&mut out, "Tarot", "塔罗牌", &named(&tarots, "name"));
-    enumeration(&mut out, "Spectral", "幻灵牌", &named(&spectrals, "name"));
+    enumeration(&mut out, "Tarot", "Tarot cards", &named(&tarots, "name"));
+    enumeration(&mut out, "Spectral", "Spectral cards", &named(&spectrals, "name"));
     for (name, rows) in [("TAROT", &tarots), ("PLANET", &planets), ("SPECTRAL", &spectrals)] {
         let config = |r: &Value, field: &str| num(&r["config"], field, 0.0) as usize;
         array(&mut out, &format!("{name}_COST"), "f64", rows.iter().map(|r| format!("{:?}", num(r, "cost", 0.0))));
         array(&mut out, &format!("{name}_BANNED"), "bool", rows.iter().map(is_banned));
-        // 选牌张数的下限和上限；(0, 0) 表示不用选牌
+        // least and most cards to select; (0, 0) means no selection
         array(
             &mut out,
             &format!("{name}_TARGETS"),
@@ -237,7 +237,7 @@ fn main() {
     );
     array(&mut out, "PLANET_SOFTLOCK", "bool", planets.iter().map(|p| (p["config"]["softlock"] == true).to_string()));
 
-    enumeration(&mut out, "Voucher", "优惠券", &named(&vouchers, "name"));
+    enumeration(&mut out, "Voucher", "Vouchers", &named(&vouchers, "name"));
     array(&mut out, "VOUCHER_COST", "f64", vouchers.iter().map(|v| format!("{:?}", num(v, "cost", 0.0))));
     array(&mut out, "VOUCHER_EXTRA", "f64", vouchers.iter().map(|v| format!("{:?}", num(&v["config"], "extra", 0.0))));
     array(&mut out, "VOUCHER_BANNED", "bool", vouchers.iter().map(is_banned));
@@ -257,7 +257,7 @@ fn main() {
     let boosters = load("boosters");
     let keys: Vec<_> =
         boosters.iter().map(|b| (camel(text(b, "key").strip_prefix("p_").unwrap()), text(b, "key").into())).collect();
-    enumeration(&mut out, "Booster", "卡包", &keys);
+    enumeration(&mut out, "Booster", "Booster packs", &keys);
     let mut kinds: Vec<(String, String)> = vec![];
     for b in &boosters {
         let kind: String = text(b, "kind").into();
@@ -265,7 +265,7 @@ fn main() {
             kinds.push((kind.clone(), kind));
         }
     }
-    enumeration(&mut out, "BoosterKind", "卡包种类", &kinds);
+    enumeration(&mut out, "BoosterKind", "Kinds of booster packs", &kinds);
     array(&mut out, "BOOSTER_KIND", "BoosterKind", boosters.iter().map(|b| format!("BoosterKind::{}", text(b, "kind"))));
     for (name, field) in [("COST", "cost"), ("WEIGHT", "weight")] {
         array(&mut out, &format!("BOOSTER_{name}"), "f64", boosters.iter().map(|b| format!("{:?}", num(b, field, 1.0))));
@@ -279,7 +279,7 @@ fn main() {
     enumeration(
         &mut out,
         "TagKind",
-        "标签",
+        "Tags",
         &tags.iter().map(|t| (camel(text(t, "key").strip_prefix("tag_").unwrap()), text(t, "key").into())).collect::<Vec<_>>(),
     );
     array(&mut out, "TAG_BANNED", "bool", tags.iter().map(is_banned));
@@ -337,12 +337,12 @@ fn main() {
 fn blind_tables(out: &mut String, blinds: &[Value], is_banned: impl Fn(&Value) -> String) {
     array(out, "BLIND_DOLLARS", "i64", blinds.iter().map(|b| b["dollars"].to_string()));
     array(out, "BLIND_MULT", "f64", blinds.iter().map(|b| format!("{:?}", num(b, "mult", 0.0))));
-    // 最早出现的底注
+    // first Ante in which it appears
     array(out, "BLIND_MIN_ANTE", "i32", blinds.iter().map(|b| b["boss"]["min"].as_i64().unwrap_or(0).to_string()));
     array(out, "BLIND_SHOWDOWN", "bool", blinds.iter().map(|b| (b["boss"]["showdown"] == true).to_string()));
     array(out, "BLIND_BANNED", "bool", blinds.iter().map(is_banned));
     let mut bosses: Vec<_> = blinds.iter().filter(|b| b["boss"].is_object()).collect();
     bosses.sort_by_key(|b| text(b, "key"));
-    // 抽 Boss 时按原版的名字排序
+    // the draw of a Boss sorts them by their original names
     array(out, "BOSSES_BY_KEY", "Blind", bosses.iter().map(|b| format!("Blind::{}", camel(text(b, "name")))));
 }

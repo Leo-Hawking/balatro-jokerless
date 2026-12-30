@@ -1,4 +1,4 @@
-"""M2：原版驱动能跑完整对局，15 种动作都能执行，结果可重复。"""
+"""M2: the original driver plays whole runs, all 15 actions work, and results can be repeated."""
 
 import random
 import sys
@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "oracle"))
 from client import SOURCE, Illegal, Oracle  # noqa: E402
 
-pytestmark = pytest.mark.skipif(not SOURCE.exists(), reason="没有原版源码")
+pytestmark = pytest.mark.skipif(not SOURCE.exists(), reason="the original source is missing")
 
 ACTIONS = {
     "play_blind", "skip_blind", "reroll_boss", "play", "discard", "buy_card", "buy_and_use", "buy_voucher",
@@ -19,11 +19,11 @@ ACTIONS = {
 }
 SEEDS = [f"M2SEED{i}" for i in range(1, 9)]
 STEPS = 400
-EASY = set(SEEDS[:4])  # 这几局目标分几乎为零，用来走到通关
+EASY = set(SEEDS[:4])  # in these runs the target is almost zero, so that some of them are won
 
 
 def propose(rng, s):
-    """随机提出一个动作，不保证合法。"""
+    """Proposes a random action, which need not be legal."""
     def index(area):
         return {"index": rng.randint(1, max(1, len(s[area])))}
 
@@ -52,7 +52,7 @@ def propose(rng, s):
 
 
 def play(oracle, seed, speed=4, wait=0):
-    """随机打一局，返回每一步的（动作，状态）。目标分调低，钱给足，让对局走得远。"""
+    """Plays one random run and returns (action, state) for every step. Low targets and plenty of money let the runs go far."""
     rng = random.Random(seed)
     s = oracle.start(seed, speed=speed, score_scale=0.0005 if seed in EASY else 0.02)
     s = oracle.set_state(dollars=300, vouchers=["v_directors_cut"])
@@ -62,10 +62,10 @@ def play(oracle, seed, speed=4, wait=0):
         try:
             s = oracle.step(name, **args)
         except Illegal:
-            assert oracle.dump() == s, f"非法动作 {name} {args} 改变了状态"
+            assert oracle.dump() == s, f"the illegal action {name} {args} changed the state"
             continue
         if wait and s["phase"] not in ("won", "lost"):
-            assert oracle.dump(wait=wait) == s, f"{name} {args} 之后状态还没稳定"
+            assert oracle.dump(wait=wait) == s, f"the state was not stable yet after {name} {args}"
         log.append(((name, args), s))
     return log
 
@@ -78,7 +78,7 @@ def fresh(seed, **options):
 def same(a, b):
     for i, ((act, x), (act2, y)) in enumerate(zip(a, b)):
         assert act == act2
-        assert x == y, f"第 {i} 步 {act}：{[(k, x[k], y[k]) for k in x if x[k] != y[k]]}"
+        assert x == y, f"step {i} {act}: {[(k, x[k], y[k]) for k in x if x[k] != y[k]]}"
     assert len(a) == len(b)
 
 
@@ -102,7 +102,7 @@ def test_repeat_in_new_process(runs):
 
 
 def test_repeat_in_same_process(runs):
-    """上一局不能影响下一局。"""
+    """One run must not affect the next."""
     with Oracle() as oracle:
         for seed in SEEDS[:4]:
             same(runs[seed], play(oracle, seed))
@@ -129,7 +129,7 @@ def test_start_is_jokerless():
 
 
 def test_first_shuffle_matches_our_rng():
-    """开局洗牌只由种子决定，用我们自己的随机数实现也能算出来。"""
+    """The first shuffle depends only on the seed, so our own random numbers give the same order."""
     balatro_rl = pytest.importorskip("balatro_rl")
     with Oracle() as oracle:
         for seed in ["BBBBBBB", "M2SEED1", "7LB2WVPK"]:
@@ -169,7 +169,7 @@ def test_set_state_round_trip():
 
 
 def test_skip_pack_with_empty_deck():
-    """牌组 0 张时原版的跳过按钮不可用，对局会卡死；我们放行，见 docs/DIVERGENCES.md。"""
+    """With an empty deck the original's skip button does not work and the run freezes; we let it pass, see docs/DIVERGENCES.md."""
     with Oracle() as oracle:
         oracle.start("BBBBBBB")
         oracle.set_state(deck=[], tags=["tag_charm"])

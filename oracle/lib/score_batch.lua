@@ -1,33 +1,33 @@
--- 批量计分：直接调用原版的 press_play 和 evaluate_play，跳过动画，事件立即执行。
--- 进入后每行一个局面，空行结束。格式（空格分隔，"-" 表示没有）：
---   种子 盲注 资金 最常用牌型 天文台(0/1) 12个等级 The Eye 用过的牌型 The Mouth 锁定的牌型 星球牌 出的牌 手里的牌
--- 牌：创建序号:牌面:强化:版本:蜡封:本底注打出过(0/1)。牌型用 hands.json 的 order 编号。
--- 回复：牌型 筹码 倍率 得分 资金 该牌型的新等级 The Hook 弃掉的位置 碎掉的位置 四条随机流 hook lucky_mult lucky_money glass
+-- Scores many hands: calls the original press_play and evaluate_play directly, skips animations and runs events at once.
+-- After it starts, every line is one position, and an empty line ends it. Format (separated by spaces, "-" for nothing):
+--     seed blind money most-played-hand Observatory(0/1) 12-levels hands-used-with-The-Eye hand-locked-by-The-Mouth planets cards-played cards-held
+-- A card is creation-number:front:enhancement:edition:seal:played-this-Ante(0/1). Hand types are numbered by order in hands.json.
+-- Reply: hand chips mult score money new-level-of-the-hand positions-discarded-by-The-Hook positions-broken and the four random streams hook lucky_mult lucky_money glass
 return function(reply_to)
   return function()
     local by_order = {}
     for name, h in pairs(G.GAME.hands) do by_order[h.order] = name end
     local nothing = function() end
-    -- 只有画面效果的函数
+    -- functions that only affect the picture
     update_hand_text, card_eval_status_text, highlight_card = nothing, nothing, nothing
     juice_card, play_area_status_text, attention_text = nothing, nothing, nothing
-    -- 原版在事件里改资金，这里立即改，数值相同
+    -- the original changes the money in an event; here it changes at once, with the same result
     function ease_dollars(mod) G.GAME.dollars = G.GAME.dollars + mod end
-    -- The Hook 用它弃牌，这里只需要知道选中了哪几张
+    -- The Hook discards through this; all we need to know is which cards were picked
     local hooked
     G.FUNCS.discard_cards_from_highlighted = function() hooked = G.hand.highlighted end
     function G.hand:add_to_highlighted(card) self.highlighted[#self.highlighted + 1] = card end
 
     local base = G.E_MANAGER.queues.base
     local function drop() for i = #base, 1, -1 do base[i] = nil end end
-    local function drain() -- 立即执行所有事件，动画（ease）除外
+    local function drain() -- run all events at once, except animations (ease)
       while base[1] do
         local e = table.remove(base, 1)
         if e.trigger ~= 'ease' then e.func() end
       end
     end
 
-    local pool, used = {}, {} -- 牌对象重复使用，都由原版构造函数生成
+    local pool, used = {}, {} -- card objects are used again and again; all of them come from the original constructor
     local function card_object(front, center)
       local key = front .. center
       local list = pool[key] or {}
@@ -110,7 +110,7 @@ return function(reply_to)
       G.hand.cards = {}
       for _, c in ipairs(held) do if not gone[c] then table.insert(G.hand.cards, c) end end
 
-      G.FUNCS.evaluate_play() -- 筹码和倍率是原版的全局变量 hand_chips、mult
+      G.FUNCS.evaluate_play() -- chips and mult are the original's global variables hand_chips and mult
       drop()
       local text = game.last_hand_played
       reply_to:write(string.format('%d %.17g %.17g %.17g %d %d %s %s %s %s %s %s\n',
@@ -119,6 +119,6 @@ return function(reply_to)
         stream 'hook', stream 'lucky_mult', stream 'lucky_money', stream 'glass'))
     end
     reply_to:flush()
-    os.exit(0) -- 动画函数已被换掉，这个进程不能再跑正常对局
+    os.exit(0) -- the animation functions are gone, so this process cannot run a normal game any more
   end
 end

@@ -1,4 +1,4 @@
-//! 随机策略：先选动作种类，再选参数；以及随机改造局面。
+//! A random player: picks the kind of action first, then its arguments. Also changes positions at random.
 
 use crate::case::Gen;
 use crate::oracle::{center, edition, front};
@@ -29,7 +29,7 @@ enum Kind {
     Sell,
 }
 
-/// 各阶段里每种动作的权重
+/// Weight of each kind of action in each phase
 fn weights(phase: Phase) -> &'static [(Kind, usize)] {
     use Kind::*;
     match phase {
@@ -49,7 +49,7 @@ fn weights(phase: Phase) -> &'static [(Kind, usize)] {
     }
 }
 
-/// 从 n 张手牌里选 size 张；多半会带上被强制选中的牌
+/// Selects `size` of the n cards in hand; most of the time it includes the forced ones
 fn select(gen_: &mut Gen, hand: &[Card], size: usize) -> CardSet {
     let mut set = 0u64;
     if gen_.chance(0.95) {
@@ -70,7 +70,7 @@ fn targets(gen_: &mut Gen, s: &State, c: Consumable) -> Targets {
         let copy_from = (change + 1 + gen_.below(n.max(2) - 1)) % n;
         Targets::Ordered { change: change as u8, copy_from: copy_from as u8 }
     } else {
-        let extra = gen_.chance(0.02) as usize; // 偶尔多选一张，确认两边都不允许
+        let extra = gen_.chance(0.02) as usize; // now and then one card too many, to confirm that both sides refuse it
         let size = min + gen_.below(max - min + 1 + extra);
         Targets::Set(select(gen_, &s.hand, size))
     }
@@ -80,7 +80,7 @@ fn propose(gen_: &mut Gen, s: &State) -> Action {
     let table = weights(phase);
     let mut n = gen_.below(table.iter().map(|(_, w)| w).sum());
     let kind = table.iter().find(|(_, w)| { let hit = n < *w; n = n.wrapping_sub(*w); hit }).unwrap().0;
-    // 没有东西时给 0，偶尔超出范围
+    // 0 when there is nothing, and now and then out of range
     let mut index = |len: usize| {
         let extra = gen_.chance(0.02) as usize;
         gen_.below((len + extra).max(1)) as u8
@@ -100,7 +100,7 @@ fn propose(gen_: &mut Gen, s: &State) -> Action {
         Kind::Play | Kind::Discard => {
             let size = if gen_.chance(0.5) { 5 } else { 1 + gen_.below(5) };
             let mut set = select(gen_, &s.hand, size);
-            // 有时挑几组里牌型最大的，不然几乎见不到顺子
+            // sometimes take the best of several sets, or straights would almost never appear
             if gen_.chance(0.3) {
                 let kind = |set: CardSet| poker_hand(&positions(set).map(|i| s.hand[i]).collect::<Vec<_>>()).0 as u8;
                 set = (0..40).map(|_| select(gen_, &s.hand, 5)).filter(|&s| s != 0).min_by_key(|&s| kind(s)).unwrap_or(set);
@@ -123,7 +123,7 @@ fn propose(gen_: &mut Gen, s: &State) -> Action {
     }
 }
 
-/// 选一个合法动作。途中被模拟器判为非法的候选，抽一部分放进 `rejected`，由原版确认也非法
+/// Picks a legal action. Some of the candidates the simulator calls illegal on the way go into `rejected`, so the original can confirm that they are
 pub fn choose(gen_: &mut Gen, s: &State, rejected: &mut Vec<Action>) -> Action {
     for _ in 0..40 {
         let a = propose(gen_, s);
@@ -137,7 +137,7 @@ pub fn choose(gen_: &mut Gen, s: &State, rejected: &mut Vec<Action>) -> Action {
     gen_.one(&s.legal_actions())
 }
 
-/// 发给原版驱动的命令。位置从 1 起
+/// The command for the original driver. Positions start at 1
 pub fn command(s: &State, a: Action) -> Value {
     let bits = |set: CardSet| positions(set).map(|i| i + 1).collect::<Vec<_>>();
     let aim = |t: Targets| match t {
@@ -172,7 +172,7 @@ pub fn command(s: &State, a: Action) -> Value {
     out
 }
 
-// ---------------------------------------------------------------- 改造局面
+// ---------------------------------------------------------------- Changing positions
 
 fn describe(c: &Card) -> Value {
     json!({"card": front(c), "center": center(c), "edition": edition(c),
@@ -180,10 +180,10 @@ fn describe(c: &Card) -> Value {
 }
 fn deck(gen_: &mut Gen, size: usize) -> Vec<Card> {
     let all: Vec<u8> = (2..=14).collect();
-    // 有时只用少数点数或花色，这样能碰到五条、同花葫芦等牌型
+    // sometimes only a few ranks or suits, to meet hands such as five of a kind and flush house
     let (mut ranks, mut suits) = (all.clone(), Suit::ALL.to_vec());
     if gen_.chance(0.1) {
-        let low = 2 + gen_.below(9) as u8; // 五个相连的点数，容易出顺子和同花顺
+        let low = 2 + gen_.below(9) as u8; // five ranks in a row, which makes straights and straight flushes likely
         ranks = (low..low + 5).collect();
         suits = vec![gen_.one(&Suit::ALL)];
     } else if gen_.chance(0.35) {
@@ -192,7 +192,7 @@ fn deck(gen_: &mut Gen, size: usize) -> Vec<Card> {
     if suits.len() > 1 && gen_.chance(0.35) {
         suits = (0..1 + gen_.below(2)).map(|_| gen_.one(&Suit::ALL)).collect();
     }
-    let decorated = gen_.chance(0.4); // 强化、版本、蜡封三样齐全的牌组
+    let decorated = gen_.chance(0.4); // a deck full of enhancements, editions and seals
     let mut cards: Vec<Card> = (0..size).map(|i| gen_.card(i as u32, &ranks, &suits)).collect();
     if decorated {
         for c in &mut cards {
@@ -207,7 +207,7 @@ fn consumables(gen_: &mut Gen, count: usize) -> Vec<&'static str> {
     let banned = |c: &Consumable| match *c {
         Consumable::Tarot(t) => TAROT_BANNED[t as usize],
         Consumable::Planet(_) => false,
-        // Black Hole 在本挑战里不会出现（MECHANICS 第 1 条）
+        // Black Hole never appears in this challenge (MECHANICS item 1)
         Consumable::Spectral(s) => SPECTRAL_BANNED[s as usize] || s == Spectral::BlackHole,
     };
     let all: Vec<_> = Consumable::all().filter(|c| !banned(c)).collect();
@@ -229,24 +229,24 @@ fn vouchers(gen_: &mut Gen, already: u32, on_sale: u32) -> Vec<&'static str> {
 }
 fn tags(gen_: &mut Gen, count: usize) -> Vec<&'static str> {
     use TagKind::*;
-    // 这些只能在跳盲时拿到并当场用掉，不会留到商店里。Orbital 的牌型也由跳盲决定
+    // these come only from skipping a blind and are used on the spot, never kept until a shop; the skip also decides the hand type of an Orbital Tag
     let skip_only = [Orbital, Boss, Standard, Charm, Meteor, Ethereal];
     let all: Vec<_> =
         TagKind::ALL.into_iter().filter(|t| !TAG_BANNED[*t as usize] && !skip_only.contains(t)).map(|t| t.key()).collect();
     (0..count).map(|_| gen_.one(&all)).collect()
 }
-/// 送塔罗包、幻灵包的标签
+/// A tag that gives an Arcana or Spectral Pack
 fn pack_tag(gen_: &mut Gen) -> &'static str {
     gen_.one(&[TagKind::Charm, TagKind::Ethereal]).key()
 }
-/// 开包练习：下一批跳盲标签都送卡包，幻灵包平时最少见，多给一些
+/// Pack practice: the next skip tags all give packs, with more Spectral Packs because they are the rarest
 pub fn pack_tags(gen_: &mut Gen) -> Value {
     use TagKind::*;
     let tags = [(); 2].map(|_| gen_.one(&[Ethereal, Ethereal, Ethereal, Ethereal, Charm, Meteor, Standard]).key());
     json!({"cmd": "set_state", "state": {"skip_tags": tags}})
 }
 fn boss(gen_: &mut Gen) -> &'static str {
-    // 前三个要和优惠券搭配，The Ox 平时出现得太晚
+    // the first three go together with vouchers, and The Ox normally comes too late
     let wanted = [Blind::TheNeedle, Blind::TheWater, Blind::TheManacle, Blind::TheOx];
     if gen_.chance(0.3) {
         return gen_.one(&wanted).key();
@@ -256,9 +256,9 @@ fn boss(gen_: &mut Gen) -> &'static str {
 
 pub const SCALES: [f64; 6] = [1.0, 0.1, 0.01, 0.001, 1e-4, 1e-6];
 
-/// 边界场景，每个跑 100 个种子
+/// Edge cases, each run with 100 seeds
 pub const SCENARIOS: usize = 13;
-/// 在第一个商店里改造局面。`scenario` 小于 SCENARIOS 时按边界场景摆，其余完全随机
+/// Changes the position in the first shop. `scenario` below SCENARIOS sets up that edge case; anything else is fully random
 pub fn setup(gen_: &mut Gen, s: &State, scenario: usize) -> Value {
     let mut out = Map::new();
     let mut set = |k: &str, v: Value| out.insert(k.into(), v);
@@ -292,7 +292,7 @@ pub fn setup(gen_: &mut Gen, s: &State, scenario: usize) -> Value {
             set("skip_tags", json!([pack_tag(gen_), pack_tag(gen_)]));
         }
         1 => cards.truncate(1 + gen_.below(7)),
-        // 一回合内把牌抽光：分数够、不够
+        // draw every card within one round: score reached, score not reached
         2 | 3 => {
             cards.truncate(4 + gen_.below(12));
             set("score_scale", if scenario == 2 { 0.03 } else { 1e6 }.into());
@@ -320,13 +320,13 @@ pub fn setup(gen_: &mut Gen, s: &State, scenario: usize) -> Value {
                 c.seal = Some(if gen_.chance(0.5) { Seal::Blue } else { Seal::Purple });
             }
         }
-        // Tooth 把钱扣成负数：要多出几手才够分
+        // The Tooth pushes the money below zero: several hands are needed to reach the score
         9 | 12 => {
             set("boss", Blind::TheTooth.key().into());
             set("dollars", (-(gen_.below(25) as i64)).into());
             set("score_scale", 0.1.into());
         }
-        // Serpent 抽到见底：分数总不够，只能一直出牌弃牌
+        // The Serpent draws until the deck is empty: the score is never reached, so all that is left is playing and discarding
         10 => {
             set("boss", Blind::TheSerpent.key().into());
             set("score_scale", 100.0.into());
@@ -334,7 +334,7 @@ pub fn setup(gen_: &mut Gen, s: &State, scenario: usize) -> Value {
         }
         _ => {}
     }
-    // 正摆在商店里的不能送，否则会买到第二张
+    // do not hand out what is on sale right now, or a second one could be bought
     let on_sale = s.shop_vouchers.iter().chain(&s.voucher).fold(0, |bits, &v| bits | 1u32 << v as u32);
     let mut list = vouchers(gen_, s.vouchers, on_sale);
     for v in extra {
@@ -348,13 +348,13 @@ pub fn setup(gen_: &mut Gen, s: &State, scenario: usize) -> Value {
     json!({"cmd": "set_state", "state": out})
 }
 
-/// 对局途中的小改动：换消耗牌，有时顺便给钱或给标签
+/// A small change during a run: other consumables, and sometimes money or a tag as well
 pub fn nudge(gen_: &mut Gen, s: &State) -> Value {
     let mut state = json!({});
     let count = 1 + gen_.below(s.consumable_slots.max(1));
     state["consumables"] = consumables(gen_, count).into();
     if gen_.chance(0.3) {
-        // The Fool 要有东西可以复制
+        // The Fool needs something to copy
         let all: Vec<_> = Consumable::all().filter(|c| !matches!(c, Consumable::Spectral(_))).collect();
         state["last_tarot_planet"] = loop {
             let c = gen_.one(&all);

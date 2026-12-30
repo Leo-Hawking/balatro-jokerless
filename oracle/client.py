@@ -1,4 +1,4 @@
-"""和原版驱动通信。一个 Oracle 对应一个 LuaJIT 进程。"""
+"""Talks to the original driver. Each Oracle is one LuaJIT process."""
 
 import json
 import subprocess
@@ -9,7 +9,7 @@ SOURCE = ROOT / "vendor/balatro_src"
 
 
 class Illegal(Exception):
-    """原版不允许这个动作；状态没有改变。"""
+    """The original does not allow this action; the state has not changed."""
 
 
 class Oracle:
@@ -24,7 +24,7 @@ class Oracle:
         self.process.stdin.flush()
         line = self.process.stdout.readline()
         if not line:
-            raise RuntimeError(f"原版驱动退出，返回码 {self.process.wait()}")
+            raise RuntimeError(f"the original driver exited with code {self.process.wait()}")
         reply = json.loads(line)
         if reply["ok"]:
             return reply

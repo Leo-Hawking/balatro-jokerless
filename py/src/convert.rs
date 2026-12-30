@@ -1,4 +1,4 @@
-//! 引擎里的类型和 Python 对象互转。名字一律用原版的 key。
+//! Converts between engine types and Python objects. All names are the keys of the original.
 
 use balatro_engine::action::{Action, Targets};
 use balatro_engine::card::{Card, Edition, Suit};
@@ -34,23 +34,23 @@ fn phase_name(p: Phase) -> &'static str {
         Phase::Pack(BoosterKind::Celestial) => "planet_pack",
         Phase::Pack(BoosterKind::Spectral) => "spectral_pack",
         Phase::Pack(BoosterKind::Standard) => "standard_pack",
-        Phase::Pack(BoosterKind::Buffoon) => unreachable!("挑战禁用了小丑包"),
+        Phase::Pack(BoosterKind::Buffoon) => unreachable!("the challenge bans Buffoon Packs"),
         Phase::Won => "won",
         Phase::Lost => "lost",
     }
 }
 
-/// 按名字找；`all` 里没有就报错，列出名字
+/// Finds an item by name; the error for an unknown one says what was asked for
 pub fn find<T: Copy>(kind: &str, all: impl IntoIterator<Item = T>, key: impl Fn(T) -> &'static str, text: &str) -> PyResult<T> {
-    all.into_iter().find(|&x| key(x) == text).ok_or_else(|| error(format!("不认识的{kind}：{text}")))
+    all.into_iter().find(|&x| key(x) == text).ok_or_else(|| error(format!("unknown {kind}: {text}")))
 }
 pub fn consumable(text: &str) -> PyResult<Consumable> {
-    find("消耗牌", Consumable::all(), Consumable::key, text)
+    find("consumable", Consumable::all(), Consumable::key, text)
 }
 
-// ------------------------------------------------------------ 牌
+// ------------------------------------------------------------ Cards
 
-/// (花色, 点数, 强化, 版本, 蜡封, 本底注打出过, 失效)
+/// (suit, rank, enhancement, edition, seal, played this Ante, debuffed)
 fn face<'py>(py: Python<'py>, f: &Face) -> PyResult<Object<'py>> {
     let some = |x: Option<&'static str>| x.map(|x| name(py, x));
     let t = (
@@ -64,25 +64,25 @@ fn face<'py>(py: Python<'py>, f: &Face) -> PyResult<Object<'py>> {
     );
     Ok(t.into_pyobject(py)?.into_any())
 }
-/// 只写前几项也行，如 ("Spades", 14)
+/// The later items can be left out, for example ("Spades", 14)
 pub fn card(t: &Bound<'_, PyTuple>) -> PyResult<Card> {
     if !(2..=5).contains(&t.len()) {
-        return Err(error("一张牌写成 (花色, 点数[, 强化[, 版本[, 蜡封]]])"));
+        return Err(error("a card is written (suit, rank[, enhancement[, edition[, seal]]])"));
     }
     let text = |i: usize| -> PyResult<Option<String>> { if i < t.len() { t.get_item(i)?.extract() } else { Ok(None) } };
-    let suit = find("花色", Suit::ALL, suit_name, &t.get_item(0)?.extract::<String>()?)?;
+    let suit = find("suit", Suit::ALL, suit_name, &t.get_item(0)?.extract::<String>()?)?;
     let rank: u8 = t.get_item(1)?.extract()?;
     if !(2..=14).contains(&rank) {
-        return Err(error("点数是 2 到 14，14 是 A"));
+        return Err(error("ranks go from 2 to 14, where 14 is the ace"));
     }
     let mut c = Card::new(0, suit, rank);
-    c.enhancement = text(2)?.map(|k| find("强化", Enhancement::ALL, Enhancement::key, &k)).transpose()?;
-    c.edition = text(3)?.map(|k| find("版本", Edition::ALL, edition_name, &k)).transpose()?;
-    c.seal = text(4)?.map(|k| find("蜡封", Seal::ALL, Seal::key, &k)).transpose()?;
+    c.enhancement = text(2)?.map(|k| find("enhancement", Enhancement::ALL, Enhancement::key, &k)).transpose()?;
+    c.edition = text(3)?.map(|k| find("edition", Edition::ALL, edition_name, &k)).transpose()?;
+    c.seal = text(4)?.map(|k| find("seal", Seal::ALL, Seal::key, &k)).transpose()?;
     Ok(c)
 }
 
-// ------------------------------------------------------------ 动作
+// ------------------------------------------------------------ Actions
 
 pub fn action<'py>(py: Python<'py>, a: Action) -> PyResult<Object<'py>> {
     let plain = |n: &str| Ok((name(py, n),).into_pyobject(py)?.into_any());
@@ -115,9 +115,9 @@ pub fn action<'py>(py: Python<'py>, a: Action) -> PyResult<Object<'py>> {
 }
 
 pub fn parse_action(t: &Bound<'_, PyTuple>) -> PyResult<Action> {
-    let kind = t.get_item(0).map_err(|_| error("动作不能为空"))?;
+    let kind = t.get_item(0).map_err(|_| error("an action cannot be empty"))?;
     let kind = kind.cast::<PyString>()?.to_str()?;
-    let count = |n: usize| if t.len() == n + 1 { Ok(()) } else { Err(error(format!("{kind} 要有 {n} 个参数"))) };
+    let count = |n: usize| if t.len() == n + 1 { Ok(()) } else { Err(error(format!("{kind} takes {n} arguments"))) };
     let plain = |a: Action| count(0).map(|_| a);
     let index = || count(1).and_then(|_| t.get_item(1)?.extract::<u8>());
     let set = || count(1).and_then(|_| t.get_item(1)?.extract::<u64>());
@@ -150,11 +150,11 @@ pub fn parse_action(t: &Bound<'_, PyTuple>) -> PyResult<Action> {
         "skip_pack" => plain(Action::SkipPack),
         "use" => aimed().map(|(slot, targets)| Action::UseConsumable { slot, targets }),
         "sell" => index().map(Action::SellConsumable),
-        other => Err(error(format!("不认识的动作：{other}"))),
+        other => Err(error(format!("unknown action: {other}"))),
     }
 }
 
-// ------------------------------------------------------------ 事件
+// ------------------------------------------------------------ Events
 
 pub fn event<'py>(py: Python<'py>, e: &Event) -> PyResult<Object<'py>> {
     let n = |text: &str| name(py, text);
@@ -178,7 +178,7 @@ pub fn event<'py>(py: Python<'py>, e: &Event) -> PyResult<Object<'py>> {
     .into_any())
 }
 
-// ------------------------------------------------------------ 观察
+// ------------------------------------------------------------ Observations
 
 pub fn observation<'py>(py: Python<'py>, o: &Observation) -> PyResult<Bound<'py, PyDict>> {
     let n = |text: &'static str| name(py, text);
@@ -227,6 +227,7 @@ pub fn observation<'py>(py: Python<'py>, o: &Observation) -> PyResult<Bound<'py,
         round_discards: o.round_discards,
         hand_size: o.hand_size,
         extra_hand_size: o.extra_hand_size,
+        maybe: PyList::new(py, o.maybe.iter().map(|v| faces(v)).collect::<PyResult<Vec<_>>>()?)?,
         deck_count: o.deck_count,
         unseen: faces(&o.unseen)?,
         discard: faces(&o.discard)?,

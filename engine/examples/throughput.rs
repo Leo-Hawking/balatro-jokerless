@@ -1,5 +1,5 @@
-//! 吞吐量实测，结果记在 docs/API.md。
-//! cargo run --release -p balatro-engine --example throughput [-- 秒数 进程内线程数]
+//! Measures throughput; the results are in docs/API.md.
+//! cargo run --release -p balatro-engine --example throughput [-- SECONDS THREADS]
 
 use balatro_engine::action::Action;
 use balatro_engine::env::{Env, Seed, Start};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 fn one<T: Copy>(rng: &mut Fast, all: &[T]) -> T {
     all[rng.pick("", all.len()) - 1]
 }
-/// 先选动作种类，再选参数
+/// Picks the kind of action first, then its arguments
 fn choose(rng: &mut Fast, all: &[Action]) -> Action {
     let mut kinds: Vec<_> = all.iter().map(std::mem::discriminant).collect();
     kinds.sort_by_key(|k| format!("{k:?}"));
@@ -20,7 +20,7 @@ fn choose(rng: &mut Fast, all: &[Action]) -> Action {
     one(rng, &some)
 }
 
-/// 随机打很多局，留下局面和接下来的动作
+/// Plays many random runs and keeps the positions with the action taken next
 fn sample(games: u64) -> Vec<(Env, Action)> {
     let mut out = vec![];
     for game in 0..games {
@@ -44,10 +44,10 @@ fn rate(name: &str, time: Duration, items: usize, mut f: impl FnMut(usize)) {
         n += 1000;
     }
     let ns = begin.elapsed().as_nanos() as f64 / n as f64;
-    println!("{name:<24}{:>14.0} 次/秒{ns:>10.0} 纳秒/次", 1e9 / ns);
+    println!("{name:<24}{:>14.0} per second{ns:>10.0} ns each", 1e9 / ns);
 }
 
-/// 完整地打随机对局：列动作、选、走一步。返回步数和局数
+/// Plays whole random runs: list the actions, pick one, take the step. Returns the steps and the runs
 fn games(time: Duration, first: u64, observe: bool) -> (usize, usize) {
     let (begin, mut steps, mut games) = (Instant::now(), 0, 0);
     let mut seed = first;
@@ -69,11 +69,11 @@ fn games(time: Duration, first: u64, observe: bool) -> (usize, usize) {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1).map(|a| a.parse::<u64>().expect("参数是数字"));
+    let mut args = std::env::args().skip(1).map(|a| a.parse::<u64>().expect("the arguments are numbers"));
     let time = Duration::from_secs(args.next().unwrap_or(2));
     let threads = args.next().unwrap_or(16);
     let set = sample(300);
-    println!("{} 个局面，单线程：", set.len());
+    println!("{} positions, one thread:", set.len());
     let len = set.len();
     rate("clone", time, len, |i| drop(black_box(set[i].0.clone())));
     rate("clone + step", time, len, |i| {
@@ -96,9 +96,9 @@ fn main() {
         });
         let seconds = begin.elapsed().as_secs_f64();
         let (steps, games) = all.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-        println!("{name}，{threads} 线程：{:.0} 步/秒，{:.0} 局/秒", steps as f64 / seconds, games as f64 / seconds);
+        println!("{name}, {threads} threads: {:.0} steps per second, {:.0} runs per second", steps as f64 / seconds, games as f64 / seconds);
     };
-    show("随机对局", 1, false);
-    show("随机对局 + observe", 1, true);
-    show("随机对局 + observe", threads, true);
+    show("random runs", 1, false);
+    show("random runs + observe", 1, true);
+    show("random runs + observe", threads, true);
 }

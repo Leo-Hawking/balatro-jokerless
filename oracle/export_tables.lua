@@ -1,9 +1,9 @@
--- 从原版的表和函数导出数值，写成 JSON。用法：luajit export_tables.lua <原版源码目录> <输出目录>
--- 只导出规则数值，不导出说明文字和代码。
+-- Exports values from the tables and functions of the original as JSON. Usage: luajit export_tables.lua <original source folder> <output folder>
+-- Only rule values are exported, no descriptions and no code.
 local src, out = arg[1], arg[2]
 package.path = src .. '/?.lua;' .. package.path
 
--- 画面、声音等接口全部换成空实现
+-- replace graphics, sound and so on with empty functions
 local void = {}
 setmetatable(void, { __index = function() return void end, __call = function() return void end })
 love = void
@@ -16,7 +16,7 @@ require 'globals'
 require 'functions/common_events'
 function localize() return '' end
 
--- 存档按全部解锁、全部发现处理
+-- treat the save as if everything were unlocked and discovered
 local all = setmetatable({}, { __index = function() return true end })
 function STR_UNPACK() return { unlocked = all, discovered = all, alerted = all } end
 function get_compressed() return 'return {}' end
@@ -57,7 +57,7 @@ local function save(name, value)
   f:close()
 end
 
----------------------------------------------------------------- 原型表
+---------------------------------------------------------------- Prototype tables
 local function rows(source, fields, filter)
   local list = { is_list = true }
   for key, v in pairs(source) do
@@ -86,7 +86,7 @@ save('editions', rows(G.P_CENTERS, { 'name', 'order', 'config' }, set 'Edition')
 save('seals', rows(G.P_SEALS, { 'order' }))
 save('blinds', rows(G.P_BLINDS, { 'name', 'order', 'dollars', 'mult', 'debuff', 'boss' }))
 save('tags', rows(G.P_TAGS, { 'name', 'order', 'config', 'min_ante', 'requires' }))
--- 点数和筹码写在原版 Card:set_base 的代码里，所以逐张调用它取出来
+-- ranks and chips are written in the code of the original Card:set_base, so call it for every card to read them
 require 'engine/node'
 require 'engine/moveable'
 require 'card'
@@ -94,14 +94,14 @@ for _, card in pairs(G.P_CARDS) do
   local c = { config = {}, set_sprites = function() end }
   Card.set_base(c, card, true)
   card.rank, card.chips = c.base.id, c.base.nominal
-  -- 手牌排序用的值（card.lua:950）
+  -- values for sorting the hand (card.lua:950)
   card.sort_face, card.sort_suit, card.sort_origin = c.base.face_nominal, c.base.suit_nominal, c.base.suit_nominal_original
 end
 save('cards', rows(G.P_CARDS, { 'suit', 'value', 'rank', 'chips', 'sort_face', 'sort_suit', 'sort_origin' }))
 save('handlist', G.handlist)
 save('hands', rows(G.GAME.hands, { 'order', 'visible', 'level', 's_chips', 's_mult', 'l_chips', 'l_mult' }))
 
----------------------------------------------------------------- 无小丑挑战
+---------------------------------------------------------------- The Jokerless challenge
 local challenge
 for _, v in ipairs(G.CHALLENGES) do if v.id == 'c_jokerless_1' then challenge = v end end
 local params = get_starting_params()
@@ -123,11 +123,11 @@ for _, k in ipairs { 'win_ante', 'edition_rate', 'tarot_rate', 'planet_rate', 's
   'discount_percent', 'interest_cap', 'interest_amount', 'bankrupt_at' } do defaults[k] = G.GAME[k] end
 defaults.shop_slots = G.GAME.shop.joker_max
 defaults.most_played_poker_hand = G.GAME.current_round.most_played_poker_hand
-defaults.blind_amounts = { is_list = true } -- 下标 0 起：底注 0（及以下）到 8
+defaults.blind_amounts = { is_list = true } -- index starts at 0: Ante 0 (and below) to Ante 8
 for ante = 0, 8 do table.insert(defaults.blind_amounts, get_blind_amount(ante)) end
 save('defaults', defaults)
 
----------------------------------------------------------------- 用原版函数算出的物品池
+---------------------------------------------------------------- Item pools worked out by the original functions
 local function pool(kind)
   local list = { is_list = true }
   for _, key in ipairs(get_current_pool(kind)) do if key ~= 'UNAVAILABLE' then list[#list + 1] = key end end
@@ -138,7 +138,7 @@ local pools = { tarot = pool 'Tarot', spectral = pool 'Spectral', planet_start =
 for _, hand in pairs(G.GAME.hands) do hand.played = 1 end
 pools.planet_all = pool 'Planet'
 
-local seen = {} -- 每轮买光当前能出现的优惠券，直到没有新的
+local seen = {} -- buy every voucher that can appear, round after round, until there is nothing new
 repeat
   local before = #seen
   for _, key in ipairs(pool 'Voucher') do
@@ -154,7 +154,7 @@ for _, v in ipairs(G.P_CENTER_POOLS.Booster) do
 end
 
 local captured
-function pseudorandom_element(t) -- 截下原版交给随机函数的候选集
+function pseudorandom_element(t) -- catches the set of candidates that the original passes to its random function
   captured = { is_list = true }
   for k in pairs(t) do captured[#captured + 1] = k end
   table.sort(captured)

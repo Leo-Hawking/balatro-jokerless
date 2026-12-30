@@ -1,7 +1,8 @@
-//! 一局无小丑挑战的状态和流程。规则和源码位置见 docs/MECHANICS.md。
+//! State and flow of one Jokerless run. For the rules and where they come from see docs/MECHANICS.md.
 
 use crate::action::{Action, CardSet, Targets};
 use crate::card::{Card, Edition, sort_hand};
+use crate::guess;
 use crate::item::{Consumable, Item, Offer, Tag, price, sell_price};
 use crate::rng::{Key, Rng};
 use crate::rules::*;
@@ -20,13 +21,13 @@ impl Phase {
     pub fn is_over(self) -> bool {
         matches!(self, Phase::Won | Phase::Lost)
     }
-    /// 有一手牌可以当目标
+    /// There is a hand to choose targets from
     fn has_hand(self) -> bool {
         matches!(self, Phase::Hand | Phase::Pack(BoosterKind::Arcana | BoosterKind::Spectral))
     }
 }
 
-/// 一个底注里的三个盲注
+/// The three blinds of an Ante
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Slot {
@@ -42,30 +43,30 @@ fn require(ok: bool, why: &'static str) -> Check {
     if ok { Ok(()) } else { Err(Illegal(why)) }
 }
 
-/// 一步里发生的事。只记看得到的
+/// What happened during a step. Only things the player can see
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     BlindStarted { blind: Blind, target: f64 },
     HandScored { hand: HandKind, chips: f64, mult: f64, score: f64 },
-    /// The Hook 弃掉的张数
+    /// How many cards The Hook discarded
     HookDiscarded(usize),
-    /// 回合结算的收入，不含黄金牌
+    /// Income of the round, without Gold Cards
     BlindDefeated { blind: Blind, income: i64 },
-    /// 牌组多了、少了一张牌
+    /// The deck gained or lost a card
     CardAdded(Card),
     CardDestroyed(Card),
-    /// 效果生成的消耗牌，不含购买
+    /// A consumable created by an effect, not bought
     ConsumableCreated(Consumable),
     TagGained(TagKind),
     TagUsed(TagKind),
     LevelChanged { hand: HandKind, level: u32 },
-    /// 这一步资金的净变化
+    /// Net change of money in this step
     DollarsChanged(i64),
     Won,
     Lost,
 }
 
-/// 弃牌次数、出牌次数都用有符号数：Hieroglyph 会让商店里显示的次数临时偏小
+/// Hands and discards are signed: Hieroglyph can make the number shown in the shop too small for a while
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub phase: Phase,
@@ -73,42 +74,42 @@ pub struct State {
     pub round: u32,
     pub dollars: i64,
     pub chips: f64,
-    /// 目标分，只在局内有意义
+    /// Target score; only meaningful during a round
     pub target: f64,
-    /// 目标分的系数，正式对局是 1，测试时调低
+    /// Factor on the target score: 1 in real games, lower in tests
     pub score_scale: f64,
 
     pub next_blind: Slot,
     pub boss: Blind,
     pub boss_rerolled: bool,
-    /// 跳过小盲、大盲能拿到的标签
+    /// Tags for skipping the Small and the Big Blind
     pub skip_tags: [TagKind; 2],
-    /// 正在打的盲注
+    /// The blind being played
     pub blind: Option<BlindState>,
     pub bosses_used: [u8; Blind::ALL.len()],
-    /// 每个底注三个盲注位置的 Orbital 牌型
+    /// Orbital hand types for the three blind positions of each Ante
     pub orbital: Vec<(i32, [HandKind; 3])>,
-    /// The Fish：下一次抽的牌背面朝下
+    /// The Fish: the next cards drawn are face down
     pub fish_ready: bool,
 
     pub hands_left: i32,
     pub discards_left: i32,
     pub hands_played: u32,
     pub discards_used: u32,
-    /// 每回合的次数
+    /// Hands and discards per round
     pub round_hands: i32,
     pub round_discards: i32,
-    /// 可能是负数，这时上限按 0 算
+    /// Can be negative; the limit then counts as 0
     pub hand_size: i32,
-    /// Juggle 临时加的手牌上限
+    /// Temporary hand size from Juggle Tags
     pub extra_hand_size: i32,
 
-    /// 最后一张是牌库顶
+    /// The last card is the top of the deck
     pub deck: Vec<Card>,
     pub hand: Vec<Card>,
     pub discard: Vec<Card>,
     pub next_id: u32,
-    /// 牌库底有几张牌的位置是公开的（开包后放回的手牌、新买的牌），洗牌后归零
+    /// How many cards at the bottom of the deck have a public place (hand cards returned after a pack, newly bought cards); 0 again after a shuffle
     pub known_bottom: usize,
 
     pub levels: Levels,
@@ -122,13 +123,13 @@ pub struct State {
 
     pub consumables: Vec<Consumable>,
     pub consumable_slots: usize,
-    /// “在场”的消耗牌，按 Consumable::index 的位
+    /// Consumables "in play", one bit per Consumable::index
     pub in_play: u64,
     pub last_used: Option<Consumable>,
 
-    /// 按 Voucher 下标的位
+    /// One bit per Voucher index
     pub vouchers: u32,
-    /// 本底注的固定优惠券
+    /// The fixed voucher of this Ante
     pub voucher: Option<Voucher>,
     pub tags: Vec<Tag>,
 
@@ -139,12 +140,12 @@ pub struct State {
     pub reroll_cost: i64,
     pub reroll_base: i64,
     pub reroll_increase: i64,
-    /// D6 标签
+    /// D6 Tag
     pub reroll_override: Option<i64>,
 
     pub pack: Vec<Item>,
     pub pack_choices: usize,
-    /// 开包结束后回到选盲注（标签给的包）还是商店
+    /// Whether closing the pack leads back to blind select (a pack from a tag) or to the shop
     pub pack_from_tag: bool,
 
     pub tarot_rate: f64,
@@ -154,11 +155,11 @@ pub struct State {
     pub discount: f64,
     pub interest_cap: i64,
 
-    /// 最近一步的事件
+    /// Events of the latest step
     pub events: Vec<Event>,
 }
 
-/// 从位掩码取出位置，从左到右
+/// Positions in a bit mask, from left to right
 pub fn positions(set: CardSet) -> impl Iterator<Item = usize> {
     (0..64).filter(move |i| set >> i & 1 == 1)
 }
@@ -238,13 +239,25 @@ impl State {
         s
     }
 
+    /// For custom starts: go straight to the Small Blind of a later Ante
+    pub(crate) fn skip_to(&mut self, ante: i32, rng: &mut impl Rng) {
+        for a in self.ante + 1..=ante {
+            self.ante = a;
+            self.boss = self.draw_boss(rng);
+            self.round += 3;
+        }
+        self.voucher = Some(self.draw_voucher(false, rng));
+        self.skip_tags = [self.draw_tag(rng), self.draw_tag(rng)];
+        self.enter_blind_select(rng);
+    }
+
     pub fn has(&self, v: Voucher) -> bool {
         self.vouchers >> v as u32 & 1 == 1
     }
     pub fn hand_limit(&self) -> usize {
         self.hand_size.max(0) as usize
     }
-    /// 全部游戏牌
+    /// All playing cards
     pub fn all_cards(&self) -> impl Iterator<Item = &Card> {
         self.deck.iter().chain(&self.hand).chain(&self.discard)
     }
@@ -270,60 +283,60 @@ impl State {
     pub fn voucher_cost(&self, v: Voucher) -> i64 {
         price(VOUCHER_COST[v as usize], self.discount)
     }
-    /// 免费的东西欠债时也能拿
+    /// Free items can be taken even while in debt
     fn affordable(&self, cost: i64) -> Check {
-        require(cost <= self.dollars || cost == 0, "钱不够")
+        require(cost <= self.dollars || cost == 0, "not enough money")
     }
 
-    // ------------------------------------------------------------ 合法性
+    // ------------------------------------------------------------ Legality
 
-    /// 不合法时返回原因，状态不变
+    /// Returns the reason if the action is illegal; the state does not change
     pub fn check(&self, action: Action) -> Check {
         use Phase::*;
-        let phase = |ok: bool| require(ok, "当前阶段不能做这个动作");
+        let phase = |ok: bool| require(ok, "this action is not possible in the current phase");
         match action {
             Action::PlayBlind => phase(self.phase == BlindSelect),
             Action::SkipBlind => {
                 phase(self.phase == BlindSelect)?;
-                require(self.next_blind != Slot::Boss, "Boss 不能跳过")
+                require(self.next_blind != Slot::Boss, "the Boss cannot be skipped")
             }
             Action::RerollBoss => {
                 phase(self.phase == BlindSelect)?;
                 require(
                     self.has(Voucher::Retcon) || (self.has(Voucher::DirectorsCut) && !self.boss_rerolled),
-                    "不能重掷 Boss",
+                    "the Boss cannot be rerolled",
                 )?;
-                require(self.dollars >= BOSS_REROLL_COST, "钱不够")
+                require(self.dollars >= BOSS_REROLL_COST, "not enough money")
             }
             Action::Play(set) | Action::Discard(set) => {
                 phase(self.phase == Hand)?;
                 self.check_selection(set, 1, 5)?;
-                require(matches!(action, Action::Play(_)) || self.discards_left > 0, "没有弃牌次数")
+                require(matches!(action, Action::Play(_)) || self.discards_left > 0, "no discards left")
             }
             Action::BuyCard(i) => {
                 phase(self.phase == Shop)?;
-                let offer = self.shop.get(i as usize).ok_or(Illegal("没有这张牌"))?;
+                let offer = self.shop.get(i as usize).ok_or(Illegal("no such card"))?;
                 self.affordable(self.item_cost(offer))?;
                 let room = self.consumables.len() < self.consumable_slots;
-                require(room || matches!(offer.item, Item::Card(_)), "没有空位")
+                require(room || matches!(offer.item, Item::Card(_)), "no free slot")
             }
             Action::BuyAndUse(i) => {
                 phase(self.phase == Shop)?;
-                let offer = self.shop.get(i as usize).ok_or(Illegal("没有这张牌"))?;
+                let offer = self.shop.get(i as usize).ok_or(Illegal("no such card"))?;
                 self.affordable(self.item_cost(offer))?;
                 match offer.item {
                     Item::Consumable(c) => self.check_use(c, false, Targets::None),
-                    Item::Card(_) => Err(Illegal("不是消耗牌")),
+                    Item::Card(_) => Err(Illegal("not a consumable")),
                 }
             }
             Action::BuyVoucher(i) => {
                 phase(self.phase == Shop)?;
-                let v = self.shop_vouchers.get(i as usize).ok_or(Illegal("没有这张优惠券"))?;
-                require(self.voucher_cost(*v) <= self.dollars, "钱不够")
+                let v = self.shop_vouchers.get(i as usize).ok_or(Illegal("no such voucher"))?;
+                require(self.voucher_cost(*v) <= self.dollars, "not enough money")
             }
             Action::OpenPack(i) => {
                 phase(self.phase == Shop)?;
-                let pack = self.shop_packs.get(i as usize).ok_or(Illegal("没有这个卡包"))?;
+                let pack = self.shop_packs.get(i as usize).ok_or(Illegal("no such pack"))?;
                 self.affordable(self.pack_cost(pack))
             }
             Action::Reroll => {
@@ -333,60 +346,60 @@ impl State {
             Action::LeaveShop => phase(self.phase == Shop),
             Action::PickFromPack { index, targets } => {
                 phase(matches!(self.phase, Pack(_)))?;
-                match self.pack.get(index as usize).ok_or(Illegal("没有这张牌"))? {
-                    Item::Card(_) => require(targets == Targets::None, "游戏牌不用选目标"),
+                match self.pack.get(index as usize).ok_or(Illegal("no such card"))? {
+                    Item::Card(_) => require(targets == Targets::None, "playing cards take no targets"),
                     Item::Consumable(c) => self.check_use(*c, false, targets),
                 }
             }
             Action::SkipPack => phase(matches!(self.phase, Pack(_))),
             Action::UseConsumable { slot, targets } => {
                 phase(!self.phase.is_over())?;
-                let c = self.consumables.get(slot as usize).ok_or(Illegal("没有这张消耗牌"))?;
+                let c = self.consumables.get(slot as usize).ok_or(Illegal("no such consumable"))?;
                 self.check_use(*c, true, targets)
             }
             Action::SellConsumable(slot) => {
                 phase(!self.phase.is_over())?;
-                require((slot as usize) < self.consumables.len(), "没有这张消耗牌")
+                require((slot as usize) < self.consumables.len(), "no such consumable")
             }
         }
     }
 
-    /// 选中的牌数在范围内，都在手里，并且包含所有被强制选中的牌
+    /// The number of selected cards is in range, all are in hand, and every forced card is included
     fn check_selection(&self, set: CardSet, min: usize, max: usize) -> Check {
         let n = set.count_ones() as usize;
-        require((min..=max).contains(&n), "选牌张数不对")?;
-        require(64 - set.leading_zeros() as usize <= self.hand.len(), "没有这张手牌")?;
+        require((min..=max).contains(&n), "wrong number of cards selected")?;
+        require(64 - set.leading_zeros() as usize <= self.hand.len(), "no such card in hand")?;
         let ok = self.hand.iter().enumerate().all(|(i, c)| !c.forced || set >> i & 1 == 1);
-        require(ok, "必须包含被强制选中的牌")
+        require(ok, "the forced card must be selected")
     }
 
-    /// `from_slot`：从槽位使用时会先腾出一格
+    /// `from_slot`: a consumable used from a slot frees that slot first
     fn check_use(&self, c: Consumable, from_slot: bool, targets: Targets) -> Check {
         let (min, max) = c.targets();
         if max > 0 {
-            require(self.phase.has_hand(), "现在没有手牌可选")?;
+            require(self.phase.has_hand(), "there is no hand to select from now")?;
             let set = match targets {
                 Targets::Set(set) if c != Consumable::Tarot(Tarot::Death) => set,
                 Targets::Ordered { change, copy_from } if c == Consumable::Tarot(Tarot::Death) => {
-                    require(change != copy_from && change < 64 && copy_from < 64, "要选两张不同的牌")?;
+                    require(change != copy_from && change < 64 && copy_from < 64, "select two different cards")?;
                     1 << change | 1 << copy_from
                 }
-                _ => return Err(Illegal("目标的形式不对")),
+                _ => return Err(Illegal("wrong kind of target")),
             };
             self.check_selection(set, min, max)?;
             let plain = positions(set).all(|i| self.hand[i].edition.is_none());
-            return require(plain || c != Consumable::Spectral(Spectral::Aura), "这张牌已经有版本");
+            return require(plain || c != Consumable::Spectral(Spectral::Aura), "this card already has an edition");
         }
-        require(targets == Targets::None, "这张牌不用选目标")?;
+        require(targets == Targets::None, "this card takes no targets")?;
         let room = from_slot || self.consumables.len() < self.consumable_slots;
         match c {
             Consumable::Planet(_) => Ok(()),
             Consumable::Tarot(Tarot::TheHermit | Tarot::Temperance) => Ok(()),
-            Consumable::Tarot(Tarot::TheEmperor | Tarot::TheHighPriestess) => require(room, "没有空位"),
+            Consumable::Tarot(Tarot::TheEmperor | Tarot::TheHighPriestess) => require(room, "no free slot"),
             Consumable::Tarot(Tarot::TheFool) => {
-                require(room, "没有空位")?;
+                require(room, "no free slot")?;
                 let copies = self.last_used.is_some_and(|l| l != Consumable::Tarot(Tarot::TheFool));
-                require(copies, "没有可以复制的牌")
+                require(copies, "nothing to copy")
             }
             Consumable::Spectral(
                 Spectral::Familiar
@@ -395,12 +408,12 @@ impl State {
                 | Spectral::Immolate
                 | Spectral::Sigil
                 | Spectral::Ouija,
-            ) => require(self.phase.has_hand() && self.hand.len() > 1, "手牌不足 2 张"),
-            _ => Err(Illegal("这张牌在本挑战里没有作用")),
+            ) => require(self.phase.has_hand() && self.hand.len() > 1, "fewer than 2 cards in hand"),
+            _ => Err(Illegal("this card has no effect in this challenge")),
         }
     }
 
-    /// 全部合法动作。没结束的局面一定不为空
+    /// All legal actions. Never empty unless the run is over
     pub fn legal_actions(&self) -> Vec<Action> {
         let mut all = vec![Action::PlayBlind, Action::SkipBlind, Action::RerollBoss, Action::Reroll];
         all.extend([Action::LeaveShop, Action::SkipPack]);
@@ -440,7 +453,7 @@ impl State {
             (_, (min, max)) => self.selections(min, max).into_iter().map(Targets::Set).collect(),
         }
     }
-    /// 手牌里选 min 到 max 张的全部选法
+    /// All ways to select min to max cards from the hand
     fn selections(&self, min: usize, max: usize) -> Vec<CardSet> {
         let (mut out, mut layer) = (vec![], vec![0u64]);
         for size in 1..=max {
@@ -455,7 +468,7 @@ impl State {
         out
     }
 
-    // ------------------------------------------------------------ 执行动作
+    // ------------------------------------------------------------ Carrying out actions
 
     pub fn step(&mut self, action: Action, rng: &mut impl Rng) -> Check {
         self.check(action)?;
@@ -555,14 +568,14 @@ impl State {
         }
     }
 
-    /// 新的游戏牌放到牌库底
+    /// A new playing card goes to the bottom of the deck
     fn add_to_deck(&mut self, card: Card) {
         self.deck.insert(0, card);
         self.known_bottom += 1;
         self.events.push(Event::CardAdded(card));
     }
 
-    // ------------------------------------------------------------ 选盲注
+    // ------------------------------------------------------------ Choosing a blind
 
     fn enter_blind_select(&mut self, rng: &mut impl Rng) {
         self.phase = Phase::BlindSelect;
@@ -589,7 +602,7 @@ impl State {
         self.run_blind_tags(rng);
     }
 
-    /// 手里每个 Double 标签多给一份，再拿到 Double 时不算
+    /// Each Double Tag held gives one more copy; not when the new tag is a Double Tag itself
     pub fn gain_tag(&mut self, tag: Tag) {
         let mut copies = 0;
         if tag.kind != TagKind::Double {
@@ -606,7 +619,7 @@ impl State {
         Some(tag)
     }
 
-    /// 拿到后立刻给钱或升级的标签
+    /// Tags that pay or upgrade at once
     fn run_money_tags(&mut self) {
         use TagKind::*;
         while let Some(tag) = self.take_tag(&[Handy, Garbage, Skip, Economy, Orbital]) {
@@ -622,7 +635,7 @@ impl State {
             }
         }
     }
-    /// 重掷 Boss 或送卡包的标签。开包时先停下，包开完再处理下一个
+    /// Tags that reroll the Boss or give a pack. An opened pack comes first; the next tag is handled after it is closed
     fn run_blind_tags(&mut self, rng: &mut impl Rng) {
         use TagKind::*;
         while let Some(tag) = self.take_tag(&[Boss, Standard, Charm, Meteor, Ethereal]) {
@@ -645,7 +658,7 @@ impl State {
         self.boss = self.draw_boss(rng);
     }
 
-    // ------------------------------------------------------------ 局内
+    // ------------------------------------------------------------ During a round
 
     fn reset_counts(&mut self) {
         self.discards_left = self.round_discards.max(0);
@@ -666,7 +679,7 @@ impl State {
         self.draw_to_hand(rng);
     }
 
-    /// 现在开打这个盲注的目标分
+    /// The target if this blind were played now
     pub fn target_for(&self, blind: Blind) -> f64 {
         let amount = BLIND_AMOUNTS[self.ante.clamp(0, WIN_ANTE as i32) as usize];
         amount * BLIND_MULT[blind as usize] * self.score_scale
@@ -710,7 +723,7 @@ impl State {
             self.hand[i].forced = true;
         }
     }
-    /// 手牌空了：牌库还有牌就再抽，没有就输
+    /// The hand is empty: draw again if the deck has cards, otherwise the run is lost
     fn refill_empty_hand(&mut self, rng: &mut impl Rng) {
         if self.deck.is_empty() { self.phase = Phase::Lost } else { self.draw_to_hand(rng) }
     }
@@ -727,15 +740,21 @@ impl State {
                 _ => false,
             };
             card.hidden = card.face_down;
+            card.could = if card.hidden { self.nothing_known() } else { 0 };
             self.hand.push(card);
         }
         self.known_bottom = self.known_bottom.min(self.deck.len());
         if count > 0 {
             sort_hand(&mut self.hand);
+            guess::narrow(&mut self.hand);
         }
     }
+    /// What a hidden card can be before looking at the sort orders. The player knows that The Mark hides only face cards
+    pub fn nothing_known(&self) -> guess::Could {
+        if self.blind_is(Blind::TheMark) { guess::FACES } else { guess::ANY }
+    }
 
-    /// 从手里拿走一组牌，按从左到右的顺序返回
+    /// Takes a set of cards out of the hand, returned from left to right
     fn take_from_hand(&mut self, set: CardSet) -> Vec<Card> {
         let mut out = vec![];
         let mut i = 0;
@@ -749,14 +768,15 @@ impl State {
         });
         out
     }
-    /// 弃掉一组牌，紫封生成塔罗牌
+    /// Discards a set of cards; Purple Seals create Tarots. What was worked out about a hidden card is forgotten once it is discarded
     fn throw_away(&mut self, set: CardSet, rng: &mut impl Rng) {
         for card in self.take_from_hand(set) {
             if card.seal == Some(Seal::Purple) && !card.debuffed && self.consumables.len() < self.consumable_slots {
                 let tarot = self.draw_tarot("Tarot8ba", rng);
                 self.receive(tarot);
             }
-            self.discard.push(Card { face_down: false, ..card });
+            let could = if card.hidden { self.nothing_known() } else { 0 };
+            self.discard.push(Card { face_down: false, could, ..card });
         }
     }
     fn release_forced(&mut self) {
@@ -771,7 +791,7 @@ impl State {
         self.draw_to_hand(rng);
     }
 
-    /// 一次出牌里各张牌从左到右的手牌位置。背面朝下的牌不参与排序，免得泄露信息
+    /// Hand positions of the cards of one play, from left to right. Face-down cards take no part in the sorting, so the order gives nothing away
     pub fn play_positions(&self, set: CardSet) -> Vec<usize> {
         let at: Vec<usize> = positions(set).collect();
         let cards: Vec<Card> = at.iter().map(|&i| self.hand[i]).collect();
@@ -780,16 +800,19 @@ impl State {
 
     fn play(&mut self, set: CardSet, rng: &mut impl Rng) {
         self.release_forced();
-        let mut played: Vec<Card> = self.play_positions(set).into_iter().map(|i| self.hand[i]).collect();
+        let places = self.play_positions(set);
+        // Once a hidden card that was played is turned over, the player remembers whether the hidden cards still in hand were sorted before or after it
+        places.iter().for_each(|&i| self.hand[i].reveal());
+        guess::narrow(&mut self.hand);
+        let mut played: Vec<Card> = places.into_iter().map(|i| self.hand[i]).collect();
         self.take_from_hand(set);
         for c in &mut played {
             c.played_this_ante = true;
             c.face_down = false;
-            c.hidden = false;
         }
         self.hands_left -= 1;
 
-        let mut blind = self.blind.expect("局内一定有盲注");
+        let mut blind = self.blind.expect("there is always a blind during a round");
         if blind.blind == Blind::TheFish {
             self.fish_ready = true;
         }
@@ -829,7 +852,7 @@ impl State {
     }
 
     fn end_round(&mut self, rng: &mut impl Rng) {
-        let blind = self.blind.expect("局内一定有盲注").blind;
+        let blind = self.blind.expect("there is always a blind during a round").blind;
         let is_boss = self.next_blind == Slot::Boss;
         if self.chips < self.target {
             self.phase = Phase::Lost;
@@ -841,7 +864,7 @@ impl State {
         }
         self.unused_discards += self.discards_left as u32;
         if is_boss {
-            // 次数相同时取遍历顺序里的最后一个
+            // with equal counts, the last one in iteration order
             self.most_played = HAND_PAIRS_ORDER.into_iter().max_by_key(|&h| self.times_played[h as usize]).unwrap();
         }
         for card in std::mem::take(&mut self.hand) {
@@ -861,7 +884,7 @@ impl State {
             self.update_reroll_cost();
         }
 
-        // 结算。黄金牌的钱已经到账，算利息；盲注奖金等不算
+        // Payout. Gold Cards have already paid and count for the interest; the blind reward and the rest do not
         let mut income = BLIND_DOLLARS[blind as usize] + self.hands_left as i64;
         if is_boss {
             while self.take_tag(&[TagKind::Investment]).is_some() {
@@ -875,7 +898,7 @@ impl State {
         self.blind = None;
         self.each_card(|c| {
             c.debuffed = false;
-            c.hidden = false;
+            c.reveal();
         });
 
         self.shuffle_deck(Key::at("cashout", self.ante), rng);
@@ -896,7 +919,7 @@ impl State {
         self.open_shop(rng);
     }
 
-    /// 回合结束时留在手里的黄金牌和蓝封
+    /// Gold Cards and Blue Seals still in hand when the round ends
     fn end_of_round_effect(&mut self, card: &Card) {
         if card.debuffed {
             return;
@@ -906,13 +929,13 @@ impl State {
             self.dollars += times * ENHANCEMENT_HELD_DOLLARS[e as usize] as i64;
         }
         if card.seal == Some(Seal::Blue) && self.consumables.len() < self.consumable_slots {
-            let hand = self.last_hand.expect("回合结束前至少出过一手");
+            let hand = self.last_hand.expect("at least one hand was played before the round ends");
             let planet = Planet::ALL.into_iter().find(|&p| PLANET_HAND[p as usize] == hand).unwrap();
             self.create(Consumable::Planet(planet));
         }
     }
 
-    // ------------------------------------------------------------ 商店
+    // ------------------------------------------------------------ Shop
 
     fn update_reroll_cost(&mut self) {
         self.reroll_cost = self.reroll_override.unwrap_or(self.reroll_base) + self.reroll_increase;
@@ -953,7 +976,7 @@ impl State {
         }
     }
 
-    /// 优惠券效果，见 PLAN 7.3 节
+    /// Voucher effects, see PLAN section 7.3
     pub fn redeem(&mut self, v: Voucher, rng: &mut impl Rng) {
         use Voucher::*;
         self.vouchers |= 1 << v as u32;
@@ -1000,7 +1023,7 @@ impl State {
         self.discards_left = (self.discards_left + n).max(0);
     }
 
-    // ------------------------------------------------------------ 卡包
+    // ------------------------------------------------------------ Packs
 
     fn open_pack(&mut self, booster: Booster, from_tag: bool, rng: &mut impl Rng) {
         let kind = BOOSTER_KIND[booster as usize];
@@ -1022,12 +1045,12 @@ impl State {
                     Some(p) => self.mark(Consumable::Planet(p)),
                     None => self.draw_planet("Planetpl1", rng),
                 }),
-                BoosterKind::Buffoon => unreachable!("挑战禁用了小丑包"),
+                BoosterKind::Buffoon => unreachable!("the challenge bans Buffoon Packs"),
             };
             self.pack.push(item);
         }
     }
-    /// Telescope：打得最多的牌型对应的星球，次数相同时取更大的牌型
+    /// Telescope: the planet of the most played hand type; with equal counts, the higher hand type
     fn telescope(&self) -> Option<Planet> {
         if !self.has(Voucher::Telescope) {
             return None;
@@ -1044,7 +1067,7 @@ impl State {
             }
         }
         self.pack_choices = 0;
-        // 从左到右逐张放到牌库底
+        // Cards go to the bottom of the deck one by one, from left to right
         self.known_bottom += self.hand.len();
         self.deck.splice(0..0, self.hand.drain(..).rev());
         if self.pack_from_tag {
@@ -1055,13 +1078,13 @@ impl State {
         }
     }
 
-    // ------------------------------------------------------------ 消耗牌
+    // ------------------------------------------------------------ Consumables
 
     fn mark(&mut self, c: Consumable) -> Consumable {
         self.in_play |= 1 << c.index();
         c
     }
-    /// 一张消耗牌消失。槽位里还有同名的就仍算在场
+    /// A consumable is gone. It still counts as in play while a slot holds another one of the same name
     fn release(&mut self, c: Consumable) {
         if !self.consumables.contains(&c) {
             self.in_play &= !(1 << c.index());
@@ -1071,7 +1094,7 @@ impl State {
         self.mark(c);
         self.receive(c);
     }
-    /// 效果生成的消耗牌进槽位
+    /// A consumable created by an effect goes into a slot
     fn receive(&mut self, c: Consumable) {
         self.consumables.push(c);
         self.events.push(Event::ConsumableCreated(c));
@@ -1090,12 +1113,13 @@ impl State {
             self.last_used = Some(c);
         }
         self.release(c);
+        guess::narrow(&mut self.hand); // the player sees where turned or changed cards are now sorted
     }
 
     fn whole_hand(&self) -> CardSet {
         CardSet::MAX >> (64 - self.hand.len())
     }
-    /// 摧毁几张手牌
+    /// Destroys some cards in hand
     fn destroy(&mut self, set: CardSet) {
         for card in self.take_from_hand(set) {
             self.events.push(Event::CardDestroyed(card));
@@ -1105,12 +1129,12 @@ impl State {
         self.hand.push(card);
         self.events.push(Event::CardAdded(card));
     }
-    /// 修改几张手牌，然后重算是否失效。改牌时会翻面，或在牌库界面里看得出来，所以暗牌随之公开（MECHANICS 的 What is visible）
+    /// Changes some cards in hand, then decides again whether they are debuffed. Changing a card turns it over, or shows in the deck view, so a hidden card becomes public (MECHANICS, "What is visible")
     fn change_targets(&mut self, set: CardSet, mut f: impl FnMut(&mut Card)) {
         let blind = self.blind.map(|b| b.blind);
         for i in positions(set) {
             f(&mut self.hand[i]);
-            self.hand[i].hidden = false;
+            self.hand[i].reveal();
             if let Some(b) = blind {
                 self.hand[i].update_debuff(b);
             }
@@ -1134,7 +1158,7 @@ impl State {
                 }
             }
             (Tarot::TheHermit, _) => self.dollars += self.dollars.clamp(0, HERMIT_MAX),
-            (Tarot::TheFool, _) => self.create(self.last_used.expect("check_use 已确认")),
+            (Tarot::TheFool, _) => self.create(self.last_used.expect("checked by check_use")),
             (Tarot::TheEmperor, _) => {
                 for _ in 0..self.free_slots().min(EMPEROR_CARDS as usize) {
                     let c = self.draw_tarot("Tarotemp", rng);
@@ -1147,17 +1171,17 @@ impl State {
                     self.receive(c);
                 }
             }
-            _ => {} // Temperance 按小丑卖价给钱，这里总是 $0
+            _ => {} // Temperance pays the sell value of the Jokers, which is always $0 here
         }
     }
 
-    /// 左边的牌变成右边那张；需要时先交换两张牌的位置
+    /// The left card becomes a copy of the right one; the two swap places first if needed
     fn death(&mut self, change: usize, copy_from: usize) {
         if change > copy_from {
             self.hand.swap(change, copy_from);
         }
         let (left, right) = (change.min(copy_from), change.max(copy_from));
-        self.hand[right].hidden = false;
+        self.hand[right].reveal();
         let (old, source) = (self.hand[left], self.hand[right]);
         self.hand[left] = Card {
             id: old.id,
@@ -1183,7 +1207,7 @@ impl State {
             }
             (Spectral::Cryptid, Targets::Set(set)) => {
                 let source = &mut self.hand[set.trailing_zeros() as usize];
-                source.hidden = false; // 复制出来的牌正面朝上
+                source.reveal(); // the copies lie face up
                 let source = *source;
                 for _ in 0..CRYPTID_CARDS {
                     let id = self.new_id();
@@ -1195,7 +1219,7 @@ impl State {
                 self.change_targets(self.whole_hand(), |c| c.suit = suit);
             }
             (Spectral::Ouija, _) => {
-                let rank = rng.pick("ouija", 13) as u8 + 1; // 2 到 A
+                let rank = rng.pick("ouija", 13) as u8 + 1; // 2 to ace
                 self.change_targets(self.whole_hand(), |c| c.rank = rank);
                 self.hand_size -= 1;
             }
@@ -1232,11 +1256,11 @@ impl State {
                     self.add_to_hand(card);
                 }
             }
-            _ => unreachable!("check_use 已排除"),
+            _ => unreachable!("ruled out by check_use"),
         }
     }
 
-    // ------------------------------------------------------------ 随机生成
+    // ------------------------------------------------------------ Random generation
 
     fn new_id(&mut self) -> u32 {
         self.next_id += 1;
@@ -1265,7 +1289,7 @@ impl State {
     fn draw_spectral(&mut self, key: &'static str, rng: &mut impl Rng) -> Consumable {
         let i = pick_available(Key::at(key, self.ante), Spectral::ALL.len(), Spectral::Incantation as usize, rng, |i| {
             let s = Spectral::ALL[i];
-            // 灵魂和黑洞不会被普通抽取抽到（common_events.lua:2020）
+            // The Soul and Black Hole never come from a normal draw (common_events.lua:2020)
             let special = matches!(s, Spectral::TheSoul | Spectral::BlackHole);
             !special && !SPECTRAL_BANNED[i] && self.is_absent(Consumable::Spectral(s))
         });
@@ -1292,7 +1316,7 @@ impl State {
         });
         TagKind::ALL[i]
     }
-    /// 可用的 Boss 里只留出现次数最少的，再均匀抽
+    /// Among the usable Bosses keep only those met least often, then draw evenly
     fn draw_boss(&mut self, rng: &mut impl Rng) -> Blind {
         let finale = self.ante >= 2 && self.ante % WIN_ANTE as i32 == 0;
         let mut choices: Vec<Blind> = BOSSES_BY_KEY
@@ -1320,7 +1344,7 @@ impl State {
                 return b;
             }
         }
-        unreachable!("权重之和不小于随机值")
+        unreachable!("the weights add up to at least the random value")
     }
 
     fn draw_front(&mut self, key: &'static str, rng: &mut impl Rng) -> Card {
@@ -1331,7 +1355,7 @@ impl State {
         Enhancement::ALL[rng.pick(Key::at(key, self.ante), Enhancement::ALL.len()) - 1]
     }
 
-    /// 商店的一张单卡（UI_definitions.lua:745）
+    /// One single card of the shop (UI_definitions.lua:745)
     fn draw_shop_item(&mut self, rng: &mut impl Rng) -> Item {
         let total = self.tarot_rate + self.planet_rate + self.card_rate;
         let poll = rng.roll(Key::at("cdt", self.ante)) * total;
@@ -1357,7 +1381,7 @@ impl State {
         Item::Card(card)
     }
 
-    /// 标准包里的一张牌（card.lua:1757）
+    /// One card of a Standard Pack (card.lua:1757)
     fn draw_standard_card(&mut self, rng: &mut impl Rng) -> Card {
         let enhanced = rng.roll(Key::at("stdset", self.ante)) > 0.6;
         let enhancement = enhanced.then(|| self.draw_enhancement("Enhancedsta", rng));
@@ -1376,12 +1400,12 @@ impl State {
     }
 }
 
-/// 重掷 Boss 的价格，写在原版代码里（button_callbacks.lua:2785）
+/// Price of a Boss reroll; it is written in the original code (button_callbacks.lua:2785)
 pub const BOSS_REROLL_COST: i64 = 10;
 /// blind.lua:596
 const WHEEL_CHANCE: f64 = 1.0 / 7.0;
 
-/// 按概率给版本，不含负片（common_events.lua:2055）
+/// Edition by probability, without Negative (common_events.lua:2055)
 fn poll_edition(poll: f64, rate: f64) -> Option<Edition> {
     if poll > 1.0 - 0.006 * rate {
         Some(Edition::Polychrome)
@@ -1394,7 +1418,7 @@ fn poll_edition(poll: f64, rate: f64) -> Option<Edition> {
     }
 }
 
-/// 在 n 个位置里均匀抽，抽到不可用的就换一条流重抽。全都不可用时给 `fallback`，仍抽一次
+/// Draws evenly from n places; an unusable one is drawn again from another stream. If none is usable it returns `fallback`, but still draws once
 fn pick_available(key: Key, n: usize, fallback: usize, rng: &mut impl Rng, ok: impl Fn(usize) -> bool) -> usize {
     if !(0..n).any(&ok) {
         rng.pick(key, 1);

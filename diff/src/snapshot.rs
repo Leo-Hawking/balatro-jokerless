@@ -1,4 +1,4 @@
-//! 把原版导出的状态读成模拟器的 `State`，再逐个字段比较。
+//! Reads a state exported by the original as a simulator `State` and compares them field by field.
 
 use balatro_engine::card::{Card, Edition, Suit};
 use balatro_engine::game::{Phase, Slot, State};
@@ -9,14 +9,14 @@ use balatro_engine::score::BlindState;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// 模拟器不做的随机流：只影响小丑
+/// Random streams the simulator leaves out: they only affect Jokers
 const IGNORED_STREAMS: [&str; 4] = ["idol", "mail", "anc", "cas"];
 
 macro_rules! by_key {
     ($kind:ty, $v:expr) => {{
         let v: &Value = $v;
         let found = v.as_str().and_then(|k| <$kind>::ALL.into_iter().find(|x| x.key() == k));
-        found.unwrap_or_else(|| panic!("不认识的 {}：{v}", stringify!($kind)))
+        found.unwrap_or_else(|| panic!("unknown {}: {v}", stringify!($kind)))
     }};
 }
 fn maybe<T>(v: &Value, f: impl FnOnce(&Value) -> T) -> Option<T> {
@@ -26,7 +26,7 @@ fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], |a| a)
 }
 fn int(v: &Value) -> i64 {
-    v.as_f64().unwrap_or_else(|| panic!("应为数字：{v}")) as i64
+    v.as_f64().unwrap_or_else(|| panic!("should be a number: {v}")) as i64
 }
 fn flag(v: &Value) -> bool {
     v.as_bool().unwrap_or(false)
@@ -34,7 +34,7 @@ fn flag(v: &Value) -> bool {
 
 fn consumable(v: &Value) -> Consumable {
     let key = v.as_str().unwrap();
-    Consumable::all().find(|c| c.key() == key).unwrap_or_else(|| panic!("不认识的消耗牌 {key}"))
+    Consumable::all().find(|c| c.key() == key).unwrap_or_else(|| panic!("unknown consumable {key}"))
 }
 fn card(v: &Value) -> Card {
     let (suit, rank) = v["card"].as_str().unwrap().split_once('_').unwrap();
@@ -54,12 +54,12 @@ fn card(v: &Value) -> Card {
     };
     let mut c = Card::new(int(&v["id"]) as u32, suit, rank);
     c.enhancement = Enhancement::ALL.into_iter().find(|e| v["center"] == e.key());
-    assert!(c.enhancement.is_some() || v["center"] == "c_base", "不认识的强化 {}", v["center"]);
+    assert!(c.enhancement.is_some() || v["center"] == "c_base", "unknown enhancement {}", v["center"]);
     c.edition = maybe(&v["edition"], |e| match e.as_str().unwrap() {
         "foil" => Edition::Foil,
         "holo" => Edition::Holo,
         "polychrome" => Edition::Polychrome,
-        other => panic!("不认识的版本 {other}"),
+        other => panic!("unknown edition {other}"),
     });
     c.seal = maybe(&v["seal"], |s| by_key!(Seal, s));
     c.debuffed = flag(&v["debuff"]);
@@ -76,7 +76,7 @@ fn item(v: &Value) -> Item {
     if v["card"].is_null() { Item::Consumable(consumable(&v["center"])) } else { Item::Card(card(v)) }
 }
 
-/// 从原版状态得到模拟器状态。`score_scale` 不在导出的状态里
+/// Simulator state from an original state. `score_scale` is not part of the exported state
 pub fn import(v: &Value, score_scale: f64) -> State {
     let mut s = State::new(&mut Streams::new("x"));
     let (blind, rates) = (&v["blind"], &v["rates"]);
@@ -90,7 +90,7 @@ pub fn import(v: &Value, score_scale: f64) -> State {
         "standard_pack" => Phase::Pack(BoosterKind::Standard),
         "won" => Phase::Won,
         "lost" => Phase::Lost,
-        other => panic!("不认识的阶段 {other}"),
+        other => panic!("unknown phase {other}"),
     };
     s.ante = int(&v["ante"]) as i32;
     s.round = int(&v["round"]) as u32;
@@ -116,12 +116,12 @@ pub fn import(v: &Value, score_scale: f64) -> State {
         for h in HandKind::ALL {
             b.eye_used |= (flag(&blind["hands"][h.key()]) as u16) << h as u16;
         }
-        // 原版换盲注时不清 only_hand，只有 The Mouth 会用到
+        // the original does not clear only_hand when the blind changes; only The Mouth uses it
         if b.blind == Blind::TheMouth {
             b.mouth_hand = blind["only_hand"].as_str().map(|_| by_key!(HandKind, &blind["only_hand"]));
         }
         s.blind = Some(b);
-        assert!(!flag(&blind["disabled"]), "盲注不应失效");
+        assert!(!flag(&blind["disabled"]), "the blind should not be disabled");
     }
     for b in Blind::ALL {
         s.bosses_used[b as usize] = v["bosses_used"][b.key()].as_f64().unwrap_or(0.0) as u8;
@@ -194,7 +194,7 @@ pub fn import(v: &Value, score_scale: f64) -> State {
 fn camel(name: &str) -> String {
     name.split([' ', '-']).map(|w| w[..1].to_uppercase() + &w[1..]).collect::<String>().replace('\'', "")
 }
-/// 全部游戏牌，包括商店和卡包里的
+/// All playing cards, including those in the shop and in packs
 fn game_cards(s: &State) -> impl Iterator<Item = &Card> {
     let items = s.shop.iter().map(|o| &o.item).chain(&s.pack);
     s.all_cards().chain(items.filter_map(|i| match i {
@@ -205,14 +205,14 @@ fn game_cards(s: &State) -> impl Iterator<Item = &Card> {
 
 type Fields = BTreeMap<String, String>;
 
-/// 需要相等的全部字段。牌的创建序号换成名次，因为原版给所有卡片统一编号
+/// All fields that must be equal. Creation numbers are replaced by their rank order, because the original numbers all cards together
 fn fields(s: &State) -> Fields {
     let mut ids: Vec<u32> = game_cards(s).map(|c| c.id).collect();
     ids.sort();
     let show = |c: &Card| {
         let mark = |on: bool, name: &'static str| if on { name } else { "" };
         format!(
-            "#{} {:?}-{} {:?} {:?} {:?} 原花色{:?}{}{}{}{}",
+            "#{} {:?}-{} {:?} {:?} {:?} origin {:?}{}{}{}{}",
             ids.binary_search(&c.id).unwrap(),
             c.suit,
             c.rank,
@@ -220,10 +220,10 @@ fn fields(s: &State) -> Fields {
             c.edition,
             c.seal,
             c.origin,
-            mark(c.debuffed, " 失效"),
-            mark(c.played_this_ante, " 打出过"),
-            mark(c.forced, " 强制"),
-            mark(c.face_down, " 背面"),
+            mark(c.debuffed, " debuffed"),
+            mark(c.played_this_ante, " played"),
+            mark(c.forced, " forced"),
+            mark(c.face_down, " face down"),
         )
     };
     let mut out = Fields::new();
@@ -251,14 +251,14 @@ fn fields(s: &State) -> Fields {
     if !matches!(s.phase, Phase::Pack(_)) {
         out.remove("pack_from_tag");
     }
-    // 原版在消耗牌增减时会给所有牌重算失效，The Pillar 的弃牌堆因此可能变成失效。
-    // 弃牌堆里的失效没有任何作用，回合结束就清掉，见 docs/DIVERGENCES.md
+    // When consumables are added or removed, the original decides again for every card whether it is debuffed, so with The Pillar cards in the discard pile can become debuffed.
+    // That has no effect in the discard pile and is cleared at the end of the round, see docs/DIVERGENCES.md
     let mut discard = s.discard.clone();
     if s.blind.is_some_and(|b| b.blind == Blind::ThePillar) {
         discard.iter_mut().for_each(|c| c.debuffed = false);
     }
     for (area, cards) in [("deck", &s.deck), ("hand", &s.hand), ("discard", &discard)] {
-        out.insert(format!("{area} 张数"), cards.len().to_string());
+        out.insert(format!("{area} size"), cards.len().to_string());
         out.extend(cards.iter().enumerate().map(|(i, c)| (format!("{area}[{i}]"), show(c))));
     }
     let item = |i: &Item| match i {
@@ -270,7 +270,7 @@ fn fields(s: &State) -> Fields {
     out
 }
 
-/// 价格由模拟器现算，和原版标出来的比
+/// Prices worked out by the simulator, to compare with the ones shown by the original
 fn prices(s: &State) -> [Vec<i64>; 4] {
     [
         s.shop.iter().map(|o| s.item_cost(o)).collect(),
@@ -288,14 +288,14 @@ fn their_streams(v: &Value) -> impl Iterator<Item = (&str, f64)> {
     let all = v["streams"].as_object().unwrap().iter();
     all.filter(|(k, _)| !stream_ignored(k)).map(|(k, x)| (k.as_str(), x.as_f64().unwrap()))
 }
-/// 从原版状态得到各条随机流
+/// Reads the random streams from an original state
 pub fn import_streams(seed: &str, v: &Value) -> Streams {
     let mut out = Streams::new(seed);
     their_streams(v).for_each(|(k, x)| out.set(k, x));
     out
 }
 
-/// 一条流从 `from` 走几步到 `to`；`None` 表示还没用过
+/// How many steps lead a stream from `from` to `to`; `None` means it has not been used yet
 fn steps_between(seed: &str, key: &str, from: Option<f64>, to: Option<f64>) -> Option<usize> {
     let mut s = Streams::new(seed);
     if let Some(x) = from {
@@ -307,7 +307,7 @@ fn steps_between(seed: &str, key: &str, from: Option<f64>, to: Option<f64>) -> O
     })
 }
 
-/// 逐项比较，返回不同的地方。全部相同时为空
+/// Compares item by item and returns the differences; empty if everything is the same
 pub fn compare(ours: &State, streams: &Streams, theirs: &Value) -> Vec<String> {
     let mut out = vec![];
     let mut diff = |a: Fields, b: Fields| {
@@ -315,8 +315,8 @@ pub fn compare(ours: &State, streams: &Streams, theirs: &Value) -> Vec<String> {
         keys.sort();
         keys.dedup();
         for k in keys.into_iter().filter(|k| a.get(*k) != b.get(*k)) {
-            let show = |x: Option<&String>| x.map_or("（没有）", |x| x).to_string();
-            out.push(format!("{k}：模拟器 {}，原版 {}", show(a.get(k)), show(b.get(k))));
+            let show = |x: Option<&String>| x.map_or("(none)", |x| x).to_string();
+            out.push(format!("{k}: simulator {}, original {}", show(a.get(k)), show(b.get(k))));
         }
     };
     diff(fields(ours), fields(&import(theirs, ours.score_scale)));
@@ -325,7 +325,7 @@ pub fn compare(ours: &State, streams: &Streams, theirs: &Value) -> Vec<String> {
         let raw_prices =
             [raw("shop", "cost"), raw("shop_vouchers", "cost"), raw("shop_packs", "cost"), raw("consumables", "sell_cost")];
         let named = |p: [Vec<i64>; 4]| {
-            let names = ["单卡价格", "优惠券价格", "卡包价格", "卖价"];
+            let names = ["card prices", "voucher prices", "pack prices", "selling prices"];
             names.iter().zip(p).map(|(n, p)| (n.to_string(), format!("{p:?}"))).collect()
         };
         diff(named(prices(ours)), named(raw_prices));
@@ -338,11 +338,11 @@ pub fn compare(ours: &State, streams: &Streams, theirs: &Value) -> Vec<String> {
         let (ours, theirs) = (a.get(k).copied(), b.get(k).copied());
         let seed = streams.seed_text();
         let how = match (steps_between(seed, k, ours, theirs), steps_between(seed, k, theirs, ours)) {
-            (Some(n), _) => format!("模拟器少走 {n} 次"),
-            (_, Some(n)) => format!("模拟器多走 {n} 次"),
-            _ => format!("模拟器 {ours:?}，原版 {theirs:?}"),
+            (Some(n), _) => format!("simulator {n} steps behind"),
+            (_, Some(n)) => format!("simulator {n} steps ahead"),
+            _ => format!("simulator {ours:?}, original {theirs:?}"),
         };
-        out.push(format!("随机流 {k}：{how}"));
+        out.push(format!("random stream {k}: {how}"));
     }
     out
 }

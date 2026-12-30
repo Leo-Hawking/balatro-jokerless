@@ -1,6 +1,6 @@
 use std::{collections::HashMap, f64::consts::PI};
 
-/// 规则代码只通过这个接口取随机数，每类事件用自己的 key，名称与原版相同
+/// Game rules take random numbers only through this interface. Each kind of event has its own key, named as in the original
 pub trait Rng {
     /// [0,1)
     fn roll(&mut self, key: impl Into<Key>) -> f64;
@@ -14,7 +14,7 @@ impl Rng for Streams {
     fn shuffle<T>(&mut self, v: &mut [T], key: impl Into<Key>) { self.shuffle(v, &key.into().to_string()) }
 }
 
-/// 随机流的名字：`<name><底注>_resample<次数>`，后两段可以没有。快速随机数用不到，所以不提前拼字符串
+/// Name of a stream: `<name><ante>_resample<count>`; the last two parts are optional. The fast generator does not need it, so the string is not built in advance
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key { pub name: &'static str, pub ante: Option<i32>, pub resample: u32 }
 impl Key {
@@ -32,7 +32,7 @@ impl std::fmt::Display for Key {
     }
 }
 
-/// 训练用的快速随机数（SplitMix64），不分流，和原版只求分布相同
+/// Fast random numbers for training (SplitMix64), one stream for everything; only the distribution matches the original
 #[derive(Clone)]
 pub struct Fast(pub u64);
 impl Fast {
@@ -53,7 +53,7 @@ impl Rng for Fast {
     }
 }
 
-/// 字符串 → [0,1)。Lua 的 `x % 1` 等于 x - floor(x)。
+/// String → [0,1). Lua's `x % 1` equals x - floor(x).
 pub fn pseudohash(s: &str) -> f64 {
     let mut num = 1.0f64;
     for (i, &b) in s.as_bytes().iter().enumerate().rev() {
@@ -63,7 +63,7 @@ pub fn pseudohash(s: &str) -> f64 {
     num
 }
 
-/// LuaJIT 2.1 的 math.random（Tausworthe，周期 2^223）
+/// math.random of LuaJIT 2.1 (Tausworthe, period 2^223)
 pub struct LuaRandom([u64; 4]);
 impl LuaRandom {
     pub fn new(mut d: f64) -> Self {
@@ -89,29 +89,29 @@ impl LuaRandom {
         }
         r
     }
-    /// math.random()，范围 [0,1)
+    /// math.random(), range [0,1)
     pub fn f64(&mut self) -> f64 {
         f64::from_bits((self.step() & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000) - 1.0
     }
-    /// math.random(n)，范围 1..=n
+    /// math.random(n), range 1..=n
     pub fn int(&mut self, n: usize) -> usize { (self.f64() * n as f64).floor() as usize + 1 }
 }
 
-/// 一局游戏的全部随机流：每个 key 一条
+/// All random streams of one run: one per key
 #[derive(Clone)]
 pub struct Streams { seed: String, hashed: f64, state: HashMap<String, f64> }
 impl Streams {
     pub fn new(seed: &str) -> Self {
         Self { seed: seed.into(), hashed: pseudohash(seed), state: HashMap::new() }
     }
-    /// 用过的全部随机流和当前值
+    /// Every stream used so far and its current value
     pub fn states(&self) -> impl Iterator<Item = (&str, f64)> { self.state.iter().map(|(k, v)| (k.as_str(), *v)) }
     pub fn seed_text(&self) -> &str { &self.seed }
-    /// 对照工具用：直接设定一条流的当前值
+    /// For the comparison tool: set the current value of a stream
     pub fn set(&mut self, key: &str, value: f64) { self.state.insert(key.into(), value); }
-    /// 一条流的当前值；还没用过时是 None
+    /// Current value of a stream; None if it has not been used yet
     pub fn state(&self, key: &str) -> Option<f64> { self.state.get(key).copied() }
-    /// 对应原版 pseudoseed(key)，每调用一次，这条流前进一步
+    /// The original's pseudoseed(key); each call moves this stream one step
     pub fn seed(&mut self, key: &str) -> f64 {
         let seed = &self.seed;
         let st = self.state.entry(key.into()).or_insert_with(|| pseudohash(&format!("{key}{seed}")));
@@ -121,7 +121,7 @@ impl Streams {
     }
     pub fn roll(&mut self, key: &str) -> f64 { LuaRandom::new(self.seed(key)).f64() }
     pub fn pick(&mut self, key: &str, n: usize) -> usize { LuaRandom::new(self.seed(key)).int(n) }
-    /// 对应 pseudoshuffle：先按创建顺序排好再洗
+    /// The original's pseudoshuffle: sort by creation order first, then shuffle
     pub fn shuffle<T>(&mut self, v: &mut [T], key: &str) {
         let mut g = LuaRandom::new(self.seed(key));
         for i in (1..v.len()).rev() { let j = g.int(i + 1) - 1; v.swap(i, j); }
@@ -132,21 +132,21 @@ impl Streams {
 mod tests {
     use super::*;
 
-    /// 真实对局 BBBBBBB（红牌组）：开局 8 张、打出 5 张后补的 5 张、弃 4 张后补的 4 张
+    /// A real run, BBBBBBB (Red Deck): 8 cards at the start, 5 drawn after playing 5, 4 drawn after discarding 4
     #[test]
     fn draws_match_real_run() {
         let mut deck: Vec<String> = "CDHS".chars()
             .flat_map(|s| "23456789AJKQT".chars().map(move |r| format!("{s}{r}")))
             .collect();
         Streams::new("BBBBBBB").shuffle(&mut deck, "nr1");
-        deck.reverse(); // 从牌堆末尾开始抽
+        deck.reverse(); // cards are drawn from the end of the pile
         let sorted = |v: &[String]| { let mut v = v.to_vec(); v.sort(); v.join(" ") };
         assert_eq!(sorted(&deck[0..8]), "C6 CA CQ D6 D7 DJ H3 S5");
         assert_eq!(sorted(&deck[8..13]), "C8 D8 H2 SJ ST");
         assert_eq!(sorted(&deck[13..17]), "C9 S3 S7 SK");
     }
 
-    /// 真实对局 VEBROR8：超级塔罗包 = 命运之轮、太阳、星星、倒吊人、战车（塔罗编号 1 到 22）
+    /// A real run, VEBROR8: Mega Arcana Pack = The Wheel of Fortune, The Sun, The Star, The Hanged Man, The Chariot (Tarots numbered 1 to 22)
     #[test]
     fn arcana_pack_matches_real_run() {
         let mut s = Streams::new("VEBROR8");
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(got, [11, 20, 18, 13, 8]);
     }
 
-    /// 真实对局 7IDNRIV：超级星球包第 3 张是黑洞（判定值大于 0.997）
+    /// A real run, 7IDNRIV: the third card of the Mega Celestial Pack is Black Hole (the roll is above 0.997)
     #[test]
     fn black_hole_matches_real_run() {
         let mut s = Streams::new("7IDNRIV");
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(hit, [false, false, true, false, false]);
     }
 
-    /// 哈希退化成 NaN 的种子，每次都得到同一个结果
+    /// A seed whose hash degenerates to NaN gives the same result every time
     #[test]
     fn nan_seed_is_constant() {
         let mut s = Streams::new("XEQH7CP9");

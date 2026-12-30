@@ -23,8 +23,6 @@ while not done:
 | `resample_hidden(seed=None)` | Redraws everything hidden and all future random numbers; `observe()` stays the same |
 | `set_boss(key)` | Replaces this Ante's Boss, ignoring minimum Antes. Choices are in `BOSSES` |
 
-`ValueError` messages are in Chinese.
-
 For search, copy first and then resample. Otherwise the search peeks at the deck order:
 
 ```python
@@ -74,10 +72,11 @@ Anything not given in `start_state` is the same as a normal start:
     "dollars": 20,
     "levels": {"Pair": 3},
     "consumables": ["c_death"],                  # Tarot and Planet cards only
+    "ante": 5,                                   # start at the Small Blind of this Ante, 1 to 8
 }
 ```
 
-Starting with Hieroglyph or Petroglyph still reduces hands or discards, but the Ante starts at 1.
+Starting with Hieroglyph or Petroglyph still reduces hands or discards, but the Ante is 1 unless `ante` says otherwise. When starting at a later Ante, each earlier Ante counts as having shown one Boss.
 
 ## Actions
 
@@ -107,7 +106,8 @@ A card is `(suit, rank, enhancement, edition, seal, played this Ante, debuffed)`
 | `eye_used`, `mouth_hand` | Hands already used against The Eye; the hand The Mouth is locked to |
 | `hands_left`, `discards_left`, `hands_played`, `discards_used` | Remaining and used counts this round |
 | `round_hands`, `round_discards`, `hand_size`, `extra_hand_size` | Counts per round; hand size, and the part of it added temporarily by Juggle |
-| `hand`, `forced` | Cards in hand, with hidden cards as `None` at the end; positions forced by Cerulean Bell |
+| `hand`, `forced` | Cards in hand, with hidden cards as `None` at the end, from high to low rank; positions forced by Cerulean Bell |
+| `maybe` | What the hidden cards in hand can be: 12 equally likely guesses, each listing the hidden cards in the same order as in `hand`. Empty when there are none |
 | `deck_count`, `unseen` | Number of cards in the deck; all unseen cards, meaning the deck plus hidden cards |
 | `discard`, `discard_hidden` | Visible cards in the discard pile; number of cards discarded without being turned over |
 | `levels`, `times_played`, `visible_hands` | Poker hand levels, times played, and discovered hands |
@@ -128,18 +128,18 @@ A card is `(suit, rank, enhancement, edition, seal, played this Ante, debuffed)`
 Hidden: deck order, hidden (face-down) cards, unopened packs, random number state, and the voucher before the first shop. Points that are easy to miss:
 
 - **Hidden cards count as `unseen`.** If only the deck were listed, the missing card would be the hidden one.
-- **The position of hidden cards is random.** The original sorts the hand by rank, so a hidden card between a K and a 10 can only be a Q or J. PLAN section 10 rules out this inference.
+- **Hidden cards can be narrowed down by sorting.** The player can sort the hand by rank or by suit at any time, and face-down cards move along. A hidden card between two Spades is a Spade, and one between a 10 and a 9 is a 10 or a 9. [engine/src/guess.rs](../engine/src/guess.rs) works out everything that both orders allow, including what cards already played have shown, and `maybe` lists 12 guesses spread evenly over all possibilities. What was worked out about a card is forgotten when it is discarded.
 - **A hidden card stays hidden after being discarded** until the round ends. Playing it reveals it.
 - **A hidden card changed by a consumable is revealed**, as it is in the original. The evidence is in "What is visible" in [MECHANICS.md](MECHANICS.md).
 
-The result of `resample_hidden()` depends only on what is visible, what the player has already seen, and the seed. Two cases follow the player's memory: cards from a hand used earlier in the same shop stay at the bottom of the deck, and hidden cards under The Mark are always face cards. Inferences such as working out hidden cards from the score are not made.
+The result of `resample_hidden()` depends only on what is visible, what the player has already seen, and the seed. Hidden cards in hand are drawn from the possibilities that both sort orders allow, each equally likely. Two cases follow the player's memory: cards from a hand used earlier in the same shop stay at the bottom of the deck, and hidden cards under The Mark are always face cards. Inferences such as working out hidden cards from the score are not made.
 
 ## Information-leak tests
 
-[engine/tests/leak.rs](../engine/tests/leak.rs) plays 3,000 random games that meet every Boss, half of the time with a Boss that turns cards face down. At every step it randomly changes the hidden parts, and `observe()` and `legal_actions()` must be exactly the same; about 200,000 states, each changed twice. It also checks that:
+[engine/tests/leak.rs](../engine/tests/leak.rs) plays 3,600 random games that meet every Boss, half of the time with a Boss that turns cards face down. At every step it randomly changes the hidden parts in a way that leaves both sort orders looking the same, and `observe()` and `legal_actions()` must be exactly the same; about 240,000 states, each changed twice. It also checks that:
 
 - two states that differ only in hidden content become identical after resampling with the same seed, so resampling does not peek;
-- after resampling every unseen card is equally likely, and the order of hidden cards is unrelated to rank.
+- after resampling every unseen card is equally likely, and hidden cards in hand follow the same distribution as trying every possible set of cards and keeping those that look the same in both orders.
 
 The tests themselves were tested by breaking the code in 16 places on purpose. 15 were detected. The remaining one removes the reordering before actions are listed; the result is the same either way, so it is not a leak.
 

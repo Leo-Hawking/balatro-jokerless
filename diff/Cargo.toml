@@ -6,5 +6,5 @@ publish.workspace = true
 
 [dependencies]
 balatro-engine = { path = "../engine" }
-# float_roundtrip：默认的小数解析会差最后一位
+# float_roundtrip: the default parser is off by one in the last digit
 serde_json = { version = "1", features = ["float_roundtrip"] }

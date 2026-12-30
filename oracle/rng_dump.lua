@@ -1,6 +1,6 @@
--- 用原版函数生成随机数对照数据。
--- Linux：luajit rng_dump.lua <原版源码目录> <输入> <输出>；Windows DLL：见 win/run.sh。
--- 输入第一行是每个种子的轮数，之后每行一个种子。每轮输出：seed 值、roll、pick(52)、52 张洗牌。
+-- Generates reference random numbers with the original functions.
+-- Linux: luajit rng_dump.lua <original source folder> <input> <output>; Windows DLL: see win/run.sh.
+-- The first input line is the number of rounds per seed, followed by one seed per line. Every round prints: the value of seed, roll, pick(52) and a shuffle of 52 cards.
 SRC, IN, OUT = SRC or arg[1], IN or arg[2], OUT or arg[3]
 package.path = SRC .. '/?.lua;' .. package.path
 require 'functions/misc_functions'

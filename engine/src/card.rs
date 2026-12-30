@@ -1,5 +1,6 @@
-//! 游戏牌，以及 Boss 让哪些牌失效。
+//! Playing cards, and which of them the Boss debuffs.
 
+use crate::guess::Could;
 use crate::rules::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -14,7 +15,7 @@ impl Suit {
     pub const ALL: [Self; 4] = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds];
 }
 
-/// 负片版本只给小丑和消耗牌，游戏牌没有
+/// Negative exists only on Jokers and consumables, never on playing cards
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Edition {
@@ -28,24 +29,26 @@ impl Edition {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Card {
-    /// 创建序号。随机选牌前按它排序
+    /// Creation number. Cards are sorted by it before a random pick
     pub id: u32,
     pub suit: Suit,
-    /// 2 到 14，14 是 A
+    /// 2 to 14, where 14 is the ace
     pub rank: u8,
     pub enhancement: Option<Enhancement>,
     pub edition: Option<Edition>,
     pub seal: Option<Seal>,
-    /// 本底注打出过，The Pillar 会用到
+    /// Already played this Ante; The Pillar looks at this
     pub played_this_ante: bool,
     pub debuffed: bool,
-    /// 刚创建时的花色，只影响手牌排序
+    /// The suit the card was created with; only affects how the hand is sorted
     pub origin: Suit,
-    /// 在手里背面朝下
+    /// Lies face down in the hand
     pub face_down: bool,
-    /// 玩家不知道这是哪张牌。背面朝下抽到时开始，打出、被消耗牌改过或回合结束后公开；弃掉不公开
+    /// The player does not know which card this is. Set when it is drawn face down; cleared when it is played, changed by a consumable, or when the round ends. Discarding does not reveal it
     pub hidden: bool,
-    /// Cerulean Bell 强制选中
+    /// For a hidden card: what it can still be, as far as sorting the hand tells the player (see guess.rs). 0 for a known card
+    pub could: Could,
+    /// Must be selected because of Cerulean Bell
     pub forced: bool,
 }
 
@@ -63,17 +66,18 @@ impl Card {
             origin: suit,
             face_down: false,
             hidden: false,
+            could: 0,
             forced: false,
         }
     }
     pub fn is(&self, e: Enhancement) -> bool {
         self.enhancement == Some(e)
     }
-    /// 没有点数和花色
+    /// Has neither rank nor suit
     pub fn is_stone(&self) -> bool {
         self.is(Enhancement::Stone)
     }
-    /// 加强化。会清掉“本底注打出过”（card.lua:277 重建了整张能力表）
+    /// Adds an enhancement. Also clears "already played this Ante" (card.lua:277 rebuilds the whole ability table)
     pub fn enhance(&mut self, e: Enhancement) {
         self.enhancement = Some(e);
         self.played_this_ante = false;
@@ -81,17 +85,27 @@ impl Card {
     pub fn is_face(&self) -> bool {
         !self.is_stone() && (11..=13).contains(&self.rank)
     }
-    /// 手牌排序的值，从大到小（card.lua:950）。相等时旧牌在前
-    fn sort_value(&self) -> f64 {
-        let m = if self.is_stone() { -1000.0 } else { 1.0 };
+    /// Sort value, largest first (card.lua:950). The player can sort by rank or by suit
+    fn sort_value(&self, suits_first: bool) -> f64 {
+        let m = if self.is_stone() { -1000.0 } else if suits_first { 1000.0 } else { 1.0 };
         let (r, s, o) = (self.rank as usize, self.suit as usize, self.origin as usize);
         RANK_CHIPS[r] + SORT_SUIT[s] * m + SORT_ORIGIN[o] * 0.0001 * m + SORT_FACE[r]
     }
-    /// 判断同花时算不算这个花色。失效的万能牌只算原花色
+    /// Whether it is sorted in front of another card. With equal values the older card comes first
+    pub fn sorts_before(&self, other: &Card, suits_first: bool) -> bool {
+        let at = |c: &Card| c.sort_value(suits_first);
+        at(other).total_cmp(&at(self)).then(self.id.cmp(&other.id)).is_lt()
+    }
+    /// The player has now seen this card
+    pub fn reveal(&mut self) {
+        self.hidden = false;
+        self.could = 0;
+    }
+    /// Whether it counts as this suit for a flush. A debuffed Wild Card only counts as its own suit
     pub fn flushes_as(&self, suit: Suit) -> bool {
         !self.is_stone() && (self.suit == suit || (self.is(Enhancement::Wild) && !self.debuffed))
     }
-    /// 盲注开始时、牌被改动时，重新判断是否失效（blind.lua:624）
+    /// Decides again whether the card is debuffed: when a blind starts and when a card changes (blind.lua:624)
     pub fn update_debuff(&mut self, blind: Blind) {
         let i = blind as usize;
         let suit = BLIND_SUIT[i]
@@ -104,7 +118,7 @@ impl Card {
     }
 }
 
-/// 抽牌后手牌的排列顺序
+/// The order of the hand after drawing
 pub fn sort_hand(cards: &mut [Card]) {
-    cards.sort_by(|a, b| b.sort_value().total_cmp(&a.sort_value()).then(a.id.cmp(&b.id)));
+    cards.sort_by(|a, b| b.sort_value(false).total_cmp(&a.sort_value(false)).then(a.id.cmp(&b.id)));
 }

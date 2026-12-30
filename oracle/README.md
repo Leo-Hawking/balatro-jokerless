@@ -52,3 +52,23 @@ cargo run --release -p balatro-diff -- --probe-check <dir> --jobs 4   # check th
 ```
 
 `run.sh` uses only a copy of the game in the Windows temp directory and deletes it afterwards. The Steam installation is not modified, and saves go into the copy's own directory. The copy has no Steam DLL; `probe.lua` replaces it with an empty module, so achievements and cloud saves are not affected. Poker hands are iterated in the game's own order, with no replacement.
+
+### Watching a policy play
+
+`--games <file>` replaces the 20 generated games with recorded ones, one JSON object per line: `{"seed", "title", "actions", "notes"}`. Actions use the format of the Python training interface; `--probe-plan` converts the hand positions, because that interface lists face-down cards last. `python -m training.replay RUN SEED --watch <dir>/games.jsonl` writes such a file: a trained player plays seeds of the original game and notes what it thought.
+
+A fifth argument `show` makes the copies play slowly in 1280x720 windows. The game itself runs in English; `GAME_LANGUAGE=zh_CN`, for example, changes that. The first window plays the game's music and sounds at the default volume; the others are silent. One window takes about 4.8 seconds per action at `SPEED=2` and 2.8 at `SPEED=4`:
+
+```bash
+cargo run --release -p balatro-diff -- --probe-plan <dir> --jobs 1 --games <dir>/games.jsonl
+SPEED=4 FROM=8 FILM=20 FFMPEG=<ffmpeg> oracle/real/run.sh <winmm.dll> <dir> 1 90 show
+cargo run --release -p balatro-diff -- --probe-check <dir> --jobs 1 --games <dir>/games.jsonl
+```
+
+- Cards are selected one by one and moved into the order that scores most before they are played: additive effects on the left, multiplicative ones on the right.
+- When the hand holds face-down cards, it first clicks both sort buttons, as a player would to narrow them down, then restores the order the plan expects.
+- The panel in the empty joker area shows `title`, the `rows` of each note (a move and its probability; `columns` names the numbers), and `dark` (what the face-down cards can be).
+- `SPEED` is the game speed, 2 by default and 4 at most; the pauses before each action shrink with it.
+- `FROM` is the Ante to start watching at. Everything before it is fast-forwarded, about 20 seconds for seven Antes: the game takes many ordinary steps per frame, without drawing, sound or pauses, so the result is the same.
+- `FILM` is the number of frames saved per second, 0 by default; `film.py` turns them into one MP4 per game in `<dir>`: `0-01.mp4` is the first game of window 0. `sound.ps1` records the sound of window 0 and nothing else on the computer (Windows 10 version 2004 or later), and `film.py` adds it to the films of that window. With several windows (`--jobs 3`, `run.sh … 3 90 show`) the games are filmed at the same time.
+- Closing a window ends its game. `--probe-check` then reports how many steps matched before that point.

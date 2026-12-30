@@ -11,7 +11,7 @@ fn illegal(e: Illegal) -> PyErr {
     error(e.0)
 }
 
-/// 一局无小丑挑战。说明见 balatro_rl.pyi
+/// One Jokerless run. Documented in balatro_rl.pyi
 #[pyclass]
 struct Env(env::Env);
 
@@ -19,7 +19,7 @@ fn create(seed: &Bound<'_, PyAny>, start_state: Option<&Bound<'_, PyDict>>, scor
     let seed = if let Ok(text) = seed.extract::<String>() {
         let ok = (1..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_uppercase() || (b'1'..=b'9').contains(&b));
         if !ok {
-            return Err(error("原版种子是 1 到 8 个字符，只能用 1-9 和 A-Z"));
+            return Err(error("an original seed has 1 to 8 characters out of 1-9 and A-Z"));
         }
         Seed::Original(text)
     } else {
@@ -39,13 +39,14 @@ fn start(d: &Bound<'_, PyDict>) -> PyResult<Start> {
             }
             "vouchers" => {
                 let keys: Vec<String> = value.extract()?;
-                let one = |k: &String| convert::find("优惠券", Voucher::ALL, Voucher::key, k);
+                let one = |k: &String| convert::find("voucher", Voucher::ALL, Voucher::key, k);
                 out.vouchers = keys.iter().map(one).collect::<PyResult<_>>()?;
             }
             "dollars" => out.dollars = Some(value.extract()?),
+            "ante" => out.ante = Some(value.extract()?),
             "levels" => {
                 for (hand, level) in value.cast::<PyDict>()? {
-                    let hand = convert::find("牌型", HandKind::ALL, HandKind::key, &hand.extract::<String>()?)?;
+                    let hand = convert::find("hand type", HandKind::ALL, HandKind::key, &hand.extract::<String>()?)?;
                     out.levels.push((hand, level.extract()?));
                 }
             }
@@ -53,7 +54,7 @@ fn start(d: &Bound<'_, PyDict>) -> PyResult<Start> {
                 let keys: Vec<String> = value.extract()?;
                 out.consumables = keys.iter().map(|k| convert::consumable(k)).collect::<PyResult<_>>()?;
             }
-            other => return Err(error(format!("start_state 里不认识的字段：{other}"))),
+            other => return Err(error(format!("unknown field in start_state: {other}"))),
         }
     }
     Ok(out)
@@ -88,7 +89,7 @@ impl Env {
     }
     #[pyo3(signature = (seed=None))]
     fn resample_hidden(&mut self, seed: Option<u64>) {
-        // 不给种子时取系统的随机数，这样同一局面的多份副本各不相同
+        // without a seed, take a random number from the system, so that copies of one position all differ
         self.0.resample_hidden(seed.unwrap_or_else(|| RandomState::new().hash_one(0)));
     }
     fn set_boss(&mut self, key: &str) -> PyResult<()> {
@@ -107,7 +108,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let allowed = |c: &Consumable| match *c {
         Consumable::Tarot(t) => !TAROT_BANNED[t as usize],
         Consumable::Planet(p) => !PLANET_BANNED[p as usize],
-        Consumable::Spectral(s) => !SPECTRAL_BANNED[s as usize] && s != Spectral::BlackHole, // MECHANICS 第 1 条
+        Consumable::Spectral(s) => !SPECTRAL_BANNED[s as usize] && s != Spectral::BlackHole, // MECHANICS item 1
     };
     m.add("CONSUMABLES", list(Consumable::all().filter(allowed).map(Consumable::key).collect())?)?;
     m.add("VOUCHERS", list(Voucher::ALL.into_iter().filter(|&v| !VOUCHER_BANNED[v as usize]).map(Voucher::key).collect())?)?;

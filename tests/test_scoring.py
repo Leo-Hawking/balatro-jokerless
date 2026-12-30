@@ -1,4 +1,4 @@
-"""M3：计分与原版零差异。对照程序在 diff/，有任何一手不一致就返回非零。"""
+"""M3: scoring is the same as in the original. The comparison program is in diff/ and returns an error if a single hand differs."""
 
 import subprocess
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-pytestmark = pytest.mark.skipif(not (ROOT / "vendor/balatro_src").exists(), reason="没有原版源码")
+pytestmark = pytest.mark.skipif(not (ROOT / "vendor/balatro_src").exists(), reason="the original source is missing")
 
 
 def compare(*args):
@@ -20,16 +20,16 @@ def compare(*args):
 
 
 def test_million_hands():
-    """L2：直接调用原版计分函数，100 万手。"""
+    """L2: calls the original scoring functions directly for 1 million hands."""
     out = compare("--hands", "1000000")
-    assert "1000000 手，0 手不一致" in out
-    assert "牌型：出现 12 / 12 种" in out
-    assert "盲注：出现 30 / 30 种" in out
-    assert "组合：出现 180 / 180 种" in out
+    assert "1000000 hands, 0 different" in out
+    assert "hand type: 12 of 12 seen" in out
+    assert "blind: 30 of 30 seen" in out
+    assert "combination: 180 of 180 seen" in out
 
 
 def test_full_flow():
-    """走完整的出牌流程，确认批量模式跳过动画没有改变结果。换一个种子，局面与上面不同。"""
+    """Goes through the whole process of playing a hand, to confirm that skipping animations changes nothing. Another seed gives other hands than above."""
     out = compare("--full", "--hands", "1500", "--seed", "2")
-    assert "1500 手，0 手不一致" in out
-    assert "盲注：出现 30 / 30 种" in out
+    assert "1500 hands, 0 different" in out
+    assert "blind: 30 of 30 seen" in out

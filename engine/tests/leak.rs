@@ -1,9 +1,11 @@
-//! 信息泄露测试（PLAN 6.7 节）：只改看不到的部分，看得到的必须一字不差。
+//! Tests for leaks (PLAN section 6.7): change only what cannot be seen; everything visible must stay exactly the same.
+//! The hand can be sorted by rank or by suit, and the place of a hidden card is visible, so swapping hidden cards must keep both orders.
 
 use balatro_engine::action::{Action, Targets};
-use balatro_engine::card::Card;
+use balatro_engine::card::{Card, Suit};
 use balatro_engine::env::{Env, Seed, Start};
-use balatro_engine::game::{Phase, Slot};
+use balatro_engine::game::{Phase, Slot, State};
+use balatro_engine::guess::{ANY, FACES, kind, narrow};
 use balatro_engine::item::Consumable;
 use balatro_engine::rng::{Fast, Rng};
 use balatro_engine::rules::*;
@@ -12,34 +14,53 @@ fn one<T: Copy>(rng: &mut Fast, all: &[T]) -> T {
     all[rng.pick("", all.len()) - 1]
 }
 
-/// 随机改掉看不到的部分。有意不用引擎里的 `resample_hidden`，另写一份。
-/// `all` 为真时，连玩家见过、但现在没显示的也改：牌库底、以前的 Orbital 牌型
+/// The two orders the player sees: which card comes next in each. Known cards are shown by number, hidden ones by their position in the hand
+fn shown(s: &State) -> [Vec<(bool, u32)>; 2] {
+    [false, true].map(|suits_first| {
+        let mut at: Vec<usize> = (0..s.hand.len()).collect();
+        at.sort_by(|&a, &b| if s.hand[a].sorts_before(&s.hand[b], suits_first) { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater });
+        at.into_iter().map(|i| if s.hand[i].hidden { (true, i as u32) } else { (false, s.hand[i].id) }).collect()
+    })
+}
+
+/// Changes what cannot be seen, at random. Written separately on purpose, without the engine's `resample_hidden`.
+/// With `all`, also changes what the player saw earlier but is not shown now: the bottom of the deck and past Orbital hand types
 fn scramble(env: &Env, rng: &mut Fast, all: bool) -> Env {
     let seed = (rng.roll("") * 1e15) as u64;
-    let mut out = Env::new(Seed::Fast(seed), &Start::default(), 1.0).unwrap(); // 新的随机数和暗牌次序
+    let mut out = Env::new(Seed::Fast(seed), &Start::default(), 1.0).unwrap(); // new random numbers and a new order of hidden cards
     out.copy_public_history(env);
     let mut s = env.state.clone();
 
     let keep = if all { 0 } else { s.known_bottom };
-    let mut pool: Vec<Card> = s.deck.drain(keep..).collect();
-    let deck_count = pool.len();
-    pool.extend(s.hand.iter().chain(&s.discard).filter(|c| c.hidden));
-    rng.shuffle(&mut pool, "");
-    if s.blind.is_some_and(|b| b.blind == Blind::TheMark) {
-        pool.sort_by_key(|c| c.is_face()); // 遮住的一定是人头牌
-    }
-    for c in s.hand.iter_mut().chain(&mut s.discard).filter(|c| c.hidden) {
-        *c = Card { hidden: true, face_down: c.face_down, forced: c.forced, ..pool.pop().unwrap() };
-    }
-    assert_eq!(pool.len(), deck_count);
-    rng.shuffle(&mut pool, "");
-    s.deck.extend(pool.into_iter().map(|c| Card { hidden: false, face_down: false, ..c }));
-    // 原版抽牌后按点数排好，暗牌换了，它们在手里的位置也会变。弃牌堆同理
-    for cards in [&mut s.hand, &mut s.discard] {
-        let hidden: Vec<Card> = cards.extract_if(.., |c| c.hidden).collect();
-        for c in hidden {
-            cards.insert(rng.pick("", cards.len() + 1) - 1, c);
+    // Hidden cards in hand: swap them one by one with unseen cards. A swap only counts if both orders still look the same and nothing seen earlier is contradicted
+    let swap = |a: &mut Card, b: &mut Card| {
+        let (x, y) = (*a, *b);
+        *a = Card { hidden: x.hidden, face_down: x.face_down, forced: x.forced, could: x.could, ..y };
+        *b = Card { hidden: y.hidden, face_down: y.face_down, forced: y.forced, could: y.could, ..x };
+    };
+    let (before, dark) = (shown(&s), (0..s.hand.len()).filter(|&i| s.hand[i].hidden).collect::<Vec<_>>());
+    for _ in 0..if s.deck.len() > keep { 60 * dark.len() } else { 0 } {
+        let (i, j) = (one(rng, &dark), keep + rng.pick("", s.deck.len() - keep) - 1);
+        if s.hand[i].could >> kind(&s.deck[j]) & 1 == 1 {
+            swap(&mut s.hand[i], &mut s.deck[j]);
+            if shown(&s) != before {
+                swap(&mut s.hand[i], &mut s.deck[j]);
+            }
         }
+    }
+    // Discarded hidden cards and the deck are swapped freely. What The Mark hides is always a face card
+    for i in 0..s.discard.len() {
+        for _ in 0..if s.discard[i].hidden && s.deck.len() > keep { 20 } else { 0 } {
+            let j = keep + rng.pick("", s.deck.len() - keep) - 1;
+            if s.discard[i].could >> kind(&s.deck[j]) & 1 == 1 {
+                swap(&mut s.discard[i], &mut s.deck[j]);
+            }
+        }
+    }
+    rng.shuffle(&mut s.deck[keep..], "");
+    let hidden: Vec<Card> = s.discard.extract_if(.., |c| c.hidden).collect();
+    for c in hidden {
+        s.discard.insert(rng.pick("", s.discard.len() + 1) - 1, c);
     }
     if !s.voucher_known() {
         s.voucher = Some(one(rng, &Voucher::ALL));
@@ -63,6 +84,8 @@ struct Seen {
     checks: usize,
     hidden_hand: usize,
     hidden_discard: usize,
+    /// a hidden card that can only be one kind of card
+    certain: usize,
     revealed: usize,
     bottom: usize,
     voucher: usize,
@@ -70,7 +93,7 @@ struct Seen {
     bosses: std::collections::HashSet<Blind>,
 }
 
-/// 随机打很多局，每一步都做检查
+/// Plays many random runs and checks every step
 fn play(games: std::ops::Range<u64>, mut check: impl FnMut(&Env, &mut Fast)) -> Seen {
     let mut seen = Seen::default();
     let bosses: Vec<Blind> = BOSSES_BY_KEY.into_iter().filter(|&b| !BLIND_BANNED[b as usize]).collect();
@@ -89,11 +112,11 @@ fn play(games: std::ops::Range<u64>, mut check: impl FnMut(&Env, &mut Fast)) -> 
         for _ in 0..400 {
             if env.state.phase == Phase::BlindSelect && last_ante != Some(env.state.ante) {
                 last_ante = Some(env.state.ante);
-                // 一半给遮牌的 Boss，其余均匀
+                // half of the time a Boss that hides cards, otherwise any Boss
                 let boss = if rng.roll("") < 0.5 { one(&mut rng, &flips) } else { one(&mut rng, &bosses) };
                 env.set_boss(boss).unwrap();
             }
-            // 平时很少有塔罗牌可用，多给一些，好碰到改暗牌的情况
+            // usable Tarots are rare, so hand out more of them to see hidden cards being changed
             if env.state.phase == Phase::Hand && env.state.consumables.is_empty() && rng.roll("") < 0.3 {
                 env.state.consumables.push(Consumable::Tarot(one(&mut rng, &tarots)));
             }
@@ -103,6 +126,7 @@ fn play(games: std::ops::Range<u64>, mut check: impl FnMut(&Env, &mut Fast)) -> 
             seen.checks += 1;
             seen.hidden_hand += s.hand.iter().any(|c| c.hidden) as usize;
             seen.hidden_discard += s.discard.iter().any(|c| c.hidden) as usize;
+            seen.certain += s.hand.iter().any(|c| c.hidden && c.could.count_ones() == 1) as usize;
             seen.revealed += s.hand.iter().any(|c| c.face_down && !c.hidden) as usize;
             seen.bottom += (s.known_bottom > 0) as usize;
             seen.voucher += !s.voucher_known() as usize;
@@ -124,30 +148,42 @@ fn play(games: std::ops::Range<u64>, mut check: impl FnMut(&Env, &mut Fast)) -> 
 
 #[test]
 fn hidden_changes_are_invisible() {
-    let seen = play(0..3000, |env, rng| {
+    let seen = play(0..3600, |env, rng| {
         let (seen, legal) = (env.observe(), env.legal_actions());
         for _ in 0..2 {
             let other = scramble(env, rng, true);
             assert_eq!(seen, other.observe());
             assert_eq!(legal, other.legal_actions());
+            // starting from no knowledge and looking at the sort orders once, both must allow the same cards
+            let fresh = |e: &Env| {
+                let mut hand = e.state.hand.clone();
+                hand.iter_mut().filter(|c| c.hidden).for_each(|c| c.could = ANY);
+                narrow(&mut hand);
+                hand.iter().map(|c| c.could).collect::<Vec<_>>()
+            };
+            assert_eq!(fresh(env), fresh(&other));
         }
+        // the real card is always among the possibilities
+        let s = &env.state;
+        assert!(s.hand.iter().chain(&s.discard).all(|c| if c.hidden { c.could >> kind(c) & 1 == 1 } else { c.could == 0 }));
     });
     for (name, n, least) in [
-        ("步数", seen.checks, 50_000),
-        ("手里有暗牌", seen.hidden_hand, 3000),
-        ("弃牌堆有暗牌", seen.hidden_discard, 1000),
-        ("暗牌已公开", seen.revealed, 200),
-        ("牌库底已知", seen.bottom, 3000),
-        ("优惠券未露面", seen.voucher, 3000),
-        ("Orbital 牌型已显示", seen.orbital, 300),
+        ("steps", seen.checks, 50_000),
+        ("hidden card in hand", seen.hidden_hand, 3000),
+        ("hidden card in the discard pile", seen.hidden_discard, 1000),
+        ("hidden card known for certain", seen.certain, 300),
+        ("hidden card revealed", seen.revealed, 200),
+        ("bottom of the deck known", seen.bottom, 3000),
+        ("voucher not shown yet", seen.voucher, 3000),
+        ("Orbital hand type shown", seen.orbital, 300),
     ] {
-        println!("{name}：{n}");
-        assert!(n >= least, "{name}只有 {n} 次，测试没有意义");
+        println!("{name}: {n}");
+        assert!(n >= least, "{name}: only {n} times, the test means nothing");
     }
     assert_eq!(seen.bosses.len(), Blind::ALL.iter().filter(|&&b| !BLIND_BANNED[b as usize]).count());
 }
 
-/// 两个局面只差在看不到的部分，用同一个种子重抽后必须完全相同：重抽没有用到真实的隐藏内容
+/// Two positions that differ only in what cannot be seen must become identical after resampling with the same seed: the real hidden content was not used
 #[test]
 fn resample_does_not_peek() {
     let mut n = 0;
@@ -157,21 +193,21 @@ fn resample_does_not_peek() {
         a.resample_hidden(n);
         b.resample_hidden(n);
         assert_eq!(a.observe(), env.observe());
-        assert_eq!(a.state, b.state);
+        assert!(a.state == b.state, "resampling used the real hidden content");
         assert_eq!(a.order(), b.order());
         let bottom = env.state.known_bottom;
-        assert_eq!(a.state.deck[..bottom], env.state.deck[..bottom], "玩家亲眼看着放到牌库底的牌要留在原位");
-        // The Mark 遮住的一定是人头牌，重抽后也要是
+        assert_eq!(a.state.deck[..bottom], env.state.deck[..bottom], "cards the player saw going to the bottom of the deck must stay there");
+        // what The Mark hides is a face card, also after resampling
         let mark = a.state.blind.is_some_and(|b| b.blind == Blind::TheMark);
         assert!(!mark || a.state.hand.iter().chain(&a.state.discard).all(|c| !c.hidden || c.is_face()));
-        // 接下来的随机结果也相同
+        // what happens next at random is the same too
         if !env.state.phase.is_over() {
             let action = one(rng, &env.legal_actions());
             a.step(action).unwrap();
             b.step(action).unwrap();
-            assert_eq!(a.state, b.state);
+            assert!(a.state == b.state, "the next random result differs");
         }
-        // 没有多牌少牌
+        // no card is lost or added
         let ids = |e: &Env| {
             let mut v: Vec<u32> = e.state.all_cards().map(|c| c.id).collect();
             v.sort();
@@ -183,48 +219,95 @@ fn resample_does_not_peek() {
     });
 }
 
-/// 暗牌的先后和点数无关。直接用真实手牌顺序的话，第一张暗牌平均大得多
+/// Resampled hidden cards have the same distribution as trying every possible set of cards and keeping those that look the same
 #[test]
-fn hidden_order_is_random() {
-    let (mut first, mut last, mut games) = (0.0, 0.0, 0.0);
-    for game in 0..20_000 {
-        let mut env = Env::new(Seed::Fast(game), &Start::default(), 1.0).unwrap();
-        env.state.next_blind = Slot::Boss;
-        env.set_boss(Blind::TheHouse).unwrap();
-        env.step(Action::PlayBlind).unwrap();
-        let order = env.order();
-        let rank = |i: usize| env.state.hand[order[i] as usize].rank as f64;
-        first += rank(0);
-        last += rank(7);
-        games += 1.0;
-    }
-    let gap = (first - last).abs() / games;
-    assert!(gap < 0.15, "第一张和最后一张暗牌的点数平均相差 {gap}"); // 标准误约 0.04
+fn guesses_match_brute_force() {
+    let (mut cases, mut many) = (0, 0);
+    play(9000..10400, |env, rng| {
+        let s = &env.state;
+        let dark: Vec<usize> = (0..s.hand.len()).filter(|&i| s.hand[i].hidden).collect();
+        if !(1..=3).contains(&dark.len()) || rng.roll("") > 0.2 {
+            return;
+        }
+        let (pool, before) = (s.unseen(), shown(s));
+        let mut all: Vec<Vec<usize>> = vec![vec![]];
+        for _ in &dark {
+            all = all.into_iter().flat_map(|v| (0..pool.len()).filter(|j| !v.contains(j)).map(|j| [v.as_slice(), &[j]].concat()).collect::<Vec<_>>()).collect();
+        }
+        // cards that look alike in the deck have no order and count in both, so keep only the one sorted by number for each set
+        let mut hand = s.clone();
+        let mut fits = std::collections::BTreeMap::new();
+        for v in all {
+            for (&i, &j) in dark.iter().zip(&v) {
+                hand.hand[i] = Card { hidden: true, could: s.hand[i].could, ..pool[j] };
+            }
+            let known = dark.iter().all(|&i| hand.hand[i].could >> kind(&hand.hand[i]) & 1 == 1);
+            if known && shown(&hand) == before {
+                *fits.entry(dark.iter().map(|&i| hand.hand[i].id).collect::<Vec<_>>()).or_insert(0.0) += 1.0;
+            }
+        }
+        // only compare positions without duplicate cards; the order among duplicates affects nothing else
+        let kinds: std::collections::HashSet<usize> = pool.iter().chain(s.hand.iter().filter(|c| !c.hidden)).map(kind).collect();
+        if kinds.len() < pool.len() + s.hand.len() - dark.len() {
+            return;
+        }
+        cases += 1;
+        many += (fits.len() > 5) as usize;
+        let (n, mut count) = (60 * fits.len().min(200), std::collections::BTreeMap::new());
+        for seed in 0..n {
+            let mut e = env.clone();
+            e.resample_hidden(seed as u64);
+            let ids: Vec<u32> = dark.iter().map(|&i| e.state.hand[i].id).collect();
+            assert!(fits.contains_key(&ids), "resampling gave cards that look different");
+            *count.entry(ids).or_insert(0.0) += 1.0;
+        }
+        let expected = n as f64 / fits.len() as f64;
+        let chi: f64 = fits.keys().map(|k| (count.get(k).unwrap_or(&0.0) - expected).powi(2) / expected).sum();
+        let free = fits.len() as f64 - 1.0;
+        assert!(chi <= free + 5.0 * (2.0 * free).sqrt() + 5.0, "chi-square {chi}, {free} degrees of freedom");
+        // the guesses shown to the network name every hidden card
+        for v in &env.observe().maybe {
+            assert_eq!(v.len(), dark.len());
+        }
+    });
+    println!("compared {cases} positions, {many} of them with more than 5 possibilities");
+    assert!(cases > 200 && many > 50);
 }
 
-/// 重抽后每张没见到的牌机会均等
+/// How a person works it out: a card between two spades is a spade, a card between a 9 and a 10 is a 9 or a 10
+#[test]
+fn sandwiched_cards_are_inferred() {
+    use Suit::*;
+    let card = |id, suit, rank, hidden| Card { hidden, could: if hidden { ANY } else { 0 }, ..Card::new(id, suit, rank) };
+    let mut hand = vec![card(1, Spades, 13, false), card(2, Spades, 4, false), card(3, Hearts, 10, false), card(4, Clubs, 9, false), card(5, Spades, 9, true)];
+    narrow(&mut hand);
+    // by suit it lies between the king and the 4 of spades; by rank after the 10 of hearts and before the 9 of clubs: it can only be the 9 of spades
+    assert_eq!(hand[4].could, 1 << kind(&hand[4]));
+    let mut hand = vec![card(1, Hearts, 10, false), card(2, Hearts, 9, false), card(3, Clubs, 9, true)];
+    narrow(&mut hand);
+    let could: Vec<(usize, usize)> = (0..53).filter(|k| hand[2].could >> k & 1 == 1).map(|k| (k / 13, k % 13 + 2)).collect();
+    assert!(could.iter().all(|&(suit, rank)| (suit, rank) > (1, 0) && rank <= 9), "{could:?}");
+    assert_eq!(FACES.count_ones(), 12);
+}
+
+/// Without hidden cards, every unseen card is equally likely after resampling
 #[test]
 fn resample_is_uniform() {
     let mut env = Env::new(Seed::Fast(3), &Start::default(), 1.0).unwrap();
-    env.state.next_blind = Slot::Boss;
-    env.set_boss(Blind::TheHouse).unwrap();
     env.step(Action::PlayBlind).unwrap();
-    let (mut top, mut hand) = ([0.0f64; 53], [0.0f64; 53]);
-    let n = 104_000;
+    let mut top = std::collections::BTreeMap::new();
+    let n = 88_000;
     for seed in 0..n {
         let mut e = env.clone();
         e.resample_hidden(seed);
-        top[e.state.deck.last().unwrap().id as usize] += 1.0;
-        hand[e.state.hand[e.order()[0] as usize].id as usize] += 1.0;
+        *top.entry(e.state.deck.last().unwrap().id).or_insert(0.0f64) += 1.0;
     }
-    for (name, count) in [("牌库顶", top), ("第一张暗牌", hand)] {
-        let expected = n as f64 / 52.0;
-        let chi: f64 = count[1..].iter().map(|c| (c - expected).powi(2) / expected).sum();
-        assert!(chi < 100.0, "{name}：卡方 {chi}，自由度 51"); // p 约 0.00005
-    }
+    let expected = n as f64 / 44.0;
+    let chi: f64 = top.values().map(|c| (c - expected).powi(2) / expected).sum();
+    assert!(top.len() == 44 && chi < 90.0, "chi-square {chi}, 43 degrees of freedom"); // p is about 0.00004
 }
 
-/// 暗牌弃掉后仍不公开，被塔罗牌改过就公开
+/// A discarded hidden card stays secret; one changed by a Tarot becomes public
 #[test]
 fn hidden_cards_stay_hidden_until_revealed() {
     let mut env = Env::new(Seed::Fast(1), &Start::default(), 1.0).unwrap();
@@ -245,15 +328,15 @@ fn hidden_cards_stay_hidden_until_revealed() {
     env.step(Action::Discard(0b111)).unwrap();
     let o = env.observe();
     assert_eq!((o.discard.len(), o.discard_hidden, o.unseen.len()), (1, 2, 48));
-    // 新补的 3 张正面朝上，剩下 5 张暗牌排在后面
+    // the 3 new cards are face up, the 5 hidden cards that are left come after them
     assert_eq!(o.hand.iter().map(|c| c.face.is_some()).collect::<Vec<_>>(), [[true; 3].as_slice(), &[false; 5]].concat());
 
-    env.step(Action::Play(0b1000)).unwrap(); // 打出一张暗牌
+    env.step(Action::Play(0b1000)).unwrap(); // play one hidden card
     let o = env.observe();
     assert_eq!((o.discard.len(), o.discard_hidden), (2, 2));
 }
 
-/// 开包用过的手牌按顺序放到牌库底，这是公开的；一洗牌就不再公开
+/// Hand cards used for a pack go to the bottom of the deck in order, which is public until the next shuffle
 #[test]
 fn pack_hand_goes_to_known_bottom() {
     let mut env = Env::new(Seed::Fast(2), &Start::default(), 1.0).unwrap();
@@ -264,7 +347,7 @@ fn pack_hand_goes_to_known_bottom() {
     env.step(Action::SkipPack).unwrap();
     assert_eq!(env.state.known_bottom, 8);
     assert!(env.state.deck[..8].iter().rev().eq(&first));
-    // 第二包接着往下抽，和第一包不重复，重抽多少次都一样
+    // the second pack goes on drawing and never repeats the first one, however often it is resampled
     for seed in 0..200 {
         let mut e = env.clone();
         e.resample_hidden(seed);

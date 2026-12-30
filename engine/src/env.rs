@@ -1,8 +1,9 @@
-//! 训练接口（PLAN 第 9 节）：状态、随机数，以及只按看得到的内容编排的手牌顺序。
+//! Training interface (PLAN section 9): state, random numbers, and the order in which the hand is listed.
 
 use crate::action::{Action, CardSet, Targets};
 use crate::card::Card;
 use crate::game::{Illegal, Phase, Slot, State, positions};
+use crate::guess::{self, Guess};
 use crate::item::Consumable;
 use crate::observe::Observation;
 use crate::rng::{Fast, Key, Rng, Streams};
@@ -36,30 +37,30 @@ impl Rng for Source {
 
 #[derive(Clone, Debug)]
 pub enum Seed {
-    /// 训练用的快速随机数
+    /// Fast random numbers for training
     Fast(u64),
-    /// 原版的种子，结果和原版游戏逐步相同
+    /// A seed of the original game; the result matches the original step by step
     Original(String),
 }
 
-/// 自定义开局。没写的部分和正常开局相同
+/// A custom start. Anything left out is the same as in a normal run
 #[derive(Clone, Debug, Default)]
 pub struct Start {
     pub deck: Option<Vec<Card>>,
-    /// 已经买下的优惠券。Hieroglyph、Petroglyph 只留下减次数，不改开局的底注
+    /// Vouchers already bought. Hieroglyph and Petroglyph only keep their loss of a hand or discard; the starting Ante does not change
     pub vouchers: Vec<Voucher>,
     pub dollars: Option<i64>,
     pub levels: Vec<(HandKind, u32)>,
     pub consumables: Vec<Consumable>,
+    /// The Ante whose Small Blind the run starts at. One Boss counts as already met for each earlier Ante
+    pub ante: Option<i32>,
 }
 
 #[derive(Clone)]
 pub struct Env {
     pub state: State,
     rng: Source,
-    /// 决定暗牌之间的先后，和牌面无关
-    salt: u64,
-    /// 曾经显示过的 Orbital 牌型：底注和盲注位置
+    /// Orbital hand types that have been on screen: Ante and blind position
     orbital_seen: Vec<(i32, Slot)>,
 }
 
@@ -70,44 +71,34 @@ fn mix(x: u64) -> u64 {
 impl Env {
     pub fn new(seed: Seed, start: &Start, score_scale: f64) -> Result<Self, Illegal> {
         if !(score_scale > 0.0 && score_scale.is_finite()) {
-            return Err(Illegal("score_scale 必须是正数"));
+            return Err(Illegal("score_scale must be a positive number"));
         }
-        let (mut rng, salt) = match seed {
-            Seed::Fast(n) => (Source::Fast(Fast(mix(n))), mix(!n)),
-            Seed::Original(text) => {
-                let salt = text.bytes().fold(0, |h, b| mix(h ^ b as u64));
-                (Source::Original(Streams::new(&text)), salt)
-            }
+        let mut rng = match seed {
+            Seed::Fast(n) => Source::Fast(Fast(mix(n))),
+            Seed::Original(text) => Source::Original(Streams::new(&text)),
         };
         let mut state = State::new(&mut rng);
         state.score_scale = score_scale;
         apply_start(&mut state, start, &mut rng)?;
-        let mut env = Self { state, rng, salt, orbital_seen: vec![] };
+        let mut env = Self { state, rng, orbital_seen: vec![] };
         env.note_orbital();
         Ok(env)
     }
 
-    /// 依次列出每张手牌的真实位置：看得见的在前，暗牌在后。
-    /// 真实手牌是按点数排好的，直接用会透露暗牌的大小，所以暗牌之间按随机数排
+    /// The real position of every card in hand: visible cards first, hidden cards last.
+    /// Hidden cards are listed from high to low rank: a player who sorts the hand by rank sees that order
     pub fn order(&self) -> Vec<u8> {
         let hand = &self.state.hand;
-        let mut order: Vec<u8> = (0..hand.len() as u8).filter(|&i| !hand[i as usize].hidden).collect();
-        let known = order.len();
-        if known < hand.len() {
-            order.extend(self.state.hidden_hand().map(|i| i as u8));
-            let salt = mix(self.salt ^ self.state.round as u64);
-            order[known..].sort_by_key(|&i| mix(salt ^ hand[i as usize].id as u64));
-        }
-        order
+        (0..hand.len()).filter(|&i| !hand[i].hidden).chain(guess::hidden(hand)).map(|i| i as u8).collect()
     }
 
     pub fn observe(&self) -> Observation {
         self.state.observe(&self.order())
     }
 
-    /// 全部合法动作。手牌位置按 `observe().hand` 数，列表的顺序也不透露暗牌
+    /// All legal actions. Hand positions are counted as in `observe().hand`, and the order of the list does not give away hidden cards either
     pub fn legal_actions(&self) -> Vec<Action> {
-        if self.state.hidden_hand().next().is_none() {
+        if !self.state.hand.iter().any(|c| c.hidden) {
             return self.state.legal_actions();
         }
         let mut shown = self.state.clone();
@@ -115,7 +106,7 @@ impl Env {
         shown.legal_actions()
     }
 
-    /// 非法动作返回原因，局面不变
+    /// An illegal action returns the reason and changes nothing
     pub fn step(&mut self, action: Action) -> Result<(), Illegal> {
         let action = self.to_state(action)?;
         self.state.step(action, &mut self.rng)?;
@@ -123,10 +114,10 @@ impl Env {
         Ok(())
     }
 
-    /// 把 `observe().hand` 里的位置换成真实位置
-    fn to_state(&self, action: Action) -> Result<Action, Illegal> {
+    /// Turns a position in `observe().hand` into the real one, that is, the place counted from the left on screen
+    pub fn to_state(&self, action: Action) -> Result<Action, Illegal> {
         let order = self.order();
-        let one = |i: u8| order.get(i as usize).copied().ok_or(Illegal("没有这张手牌"));
+        let one = |i: u8| order.get(i as usize).copied().ok_or(Illegal("no such card in hand"));
         let set = |s: CardSet| positions(s).try_fold(0, |out, i| Ok(out | 1 << one(i as u8)?));
         let aim = |t: Targets| {
             Ok(match t {
@@ -155,38 +146,42 @@ impl Env {
         }
     }
 
-    /// 玩家见过这个底注、这个位置的 Orbital 牌型
+    /// The player has seen the Orbital hand type of this Ante and position
     pub fn orbital_known(&self, ante: i32, slot: Slot) -> bool {
         self.orbital_seen.contains(&(ante, slot))
     }
 
-    /// 重新抽取所有看不见的东西，包括以后的随机数。`observe()` 不变。
+    /// Draws everything that cannot be seen again, including all future random numbers. `observe()` stays the same.
     ///
-    /// 结果只取决于看得到的内容和 `seed`，和真实的隐藏内容无关，所以搜索时不会偷看。
-    /// 牌库底位置公开的牌（同一商店里用过的手牌、新买的牌）留在原位。
+    /// Hidden cards in hand are drawn only from what the sort orders allow, every possibility equally likely.
+    /// The result depends only on what is visible and on `seed`, never on what is really hidden, so a search cannot peek.
+    /// Cards whose place at the bottom of the deck is public (hand cards returned after a pack in the same shop, newly bought cards) stay where they are.
     pub fn resample_hidden(&mut self, seed: u64) {
         let mut rng = Fast(mix(seed));
-        self.salt = mix(!seed);
         let s = &mut self.state;
 
-        // 看不见的牌收到一起，按创建序号排好再洗，去掉原来的顺序
-        let mut pool = s.deck.split_off(s.known_bottom);
-        let slots = [&mut s.hand, &mut s.discard].map(|cards| {
-            let hidden: Vec<Card> = cards.extract_if(.., |c| c.hidden).collect();
-            pool.extend(&hidden);
-            hidden.iter().map(|c| (c.face_down, c.forced)).collect::<Vec<_>>()
-        });
-        pool.sort_by_key(|c| c.id);
-        rng.shuffle(&mut pool, "");
-        // The Mark 只遮人头牌，这一点玩家知道
-        let faces_only = s.blind.is_some_and(|b| b.blind == Blind::TheMark);
-        for (cards, slots) in [&mut s.hand, &mut s.discard].into_iter().zip(slots) {
-            for (face_down, forced) in slots {
-                let i = pool.iter().rposition(|c| !faces_only || c.is_face()).expect("原来的暗牌都在里面");
-                cards.push(Card { hidden: true, face_down, forced, ..pool.remove(i) });
+        // Collect the unseen cards and sort them by creation number to forget their old order. The gaps left by hidden cards stay as they are; only the card inside changes
+        let mut pool = s.unseen();
+        s.deck.truncate(s.known_bottom);
+        let fill = |slot: &mut Card, c: Card| *slot = Card { hidden: true, face_down: slot.face_down, forced: slot.forced, could: slot.could, ..c };
+        let at = guess::hidden(&s.hand);
+        if !at.is_empty() {
+            let guess = Guess::new(&s.hand, &at, &pool);
+            let mut picked = guess.pick(rng.roll(""), |n| rng.pick("", n) - 1);
+            at.iter().zip(&picked).for_each(|(&i, &j)| fill(&mut s.hand[i], pool[j]));
+            picked.sort_unstable();
+            for &j in picked.iter().rev() {
+                pool.remove(j);
             }
         }
-        s.deck.extend(pool.into_iter().map(|c| Card { hidden: false, face_down: false, ..c }));
+        rng.shuffle(&mut pool, "");
+        let hidden: Vec<Card> = s.discard.extract_if(.., |c| c.hidden).collect(); // the order of the discard pile cannot be seen, so these always go to the end
+        for mut slot in hidden {
+            let i = pool.iter().rposition(|c| slot.could >> guess::kind(c) & 1 == 1).expect("the original hidden cards are all in the pool");
+            fill(&mut slot, pool.remove(i));
+            s.discard.push(slot);
+        }
+        s.deck.extend(pool);
 
         if !s.voucher_known() {
             s.voucher = Some(s.draw_voucher(false, &mut rng));
@@ -201,20 +196,20 @@ impl Env {
         self.rng = Source::Fast(rng);
     }
 
-    /// 测试用：照搬另一局里“见过哪些”的记录
+    /// For tests: copy what another run has already shown the player
     #[doc(hidden)]
     pub fn copy_public_history(&mut self, other: &Self) {
         self.orbital_seen.clone_from(&other.orbital_seen);
     }
 
-    /// 换掉本底注的 Boss。训练时用来均匀练习每个 Boss，不受出现底注的限制
+    /// Replaces the Boss of this Ante. Used in training to practise every Boss equally often, whatever Ante it normally appears in
     pub fn set_boss(&mut self, boss: Blind) -> Result<(), Illegal> {
         let s = &mut self.state;
         if !BOSSES_BY_KEY.contains(&boss) || BLIND_BANNED[boss as usize] {
-            return Err(Illegal("不是能用的 Boss"));
+            return Err(Illegal("not a usable Boss"));
         }
         if s.phase.is_over() || (s.blind.is_some() && s.next_blind == Slot::Boss) {
-            return Err(Illegal("Boss 已经开打"));
+            return Err(Illegal("the Boss blind has already started"));
         }
         s.bosses_used[s.boss as usize] = s.bosses_used[s.boss as usize].saturating_sub(1);
         s.bosses_used[boss as usize] += 1;
@@ -222,7 +217,7 @@ impl Env {
         Ok(())
     }
 
-    /// 通关 1，其余 0
+    /// 1 for a win, otherwise 0
     pub fn reward(&self) -> u8 {
         (self.state.phase == Phase::Won) as u8
     }
@@ -232,12 +227,12 @@ fn apply_start(s: &mut State, start: &Start, rng: &mut Source) -> Result<(), Ill
     for (i, v) in start.vouchers.iter().enumerate() {
         let ready = VOUCHER_REQUIRES[*v as usize].is_none_or(|r| start.vouchers.contains(&r));
         if VOUCHER_BANNED[*v as usize] || !ready || start.vouchers[..i].contains(v) {
-            return Err(Illegal("优惠券被禁用、重复，或缺少前一级"));
+            return Err(Illegal("voucher is banned, repeated, or missing its first tier"));
         }
     }
     if !start.vouchers.is_empty() {
         let ante = s.ante;
-        // 按表里的顺序买，一级券总在二级券前面
+        // Buy in table order, so a first tier always comes before its second tier
         for v in Voucher::ALL.into_iter().filter(|v| start.vouchers.contains(v)) {
             s.redeem(v, rng);
         }
@@ -252,14 +247,20 @@ fn apply_start(s: &mut State, start: &Start, rng: &mut Source) -> Result<(), Ill
     if let Some(dollars) = start.dollars {
         s.dollars = dollars;
     }
+    if let Some(ante) = start.ante {
+        if !(1..=WIN_ANTE as i32).contains(&ante) {
+            return Err(Illegal("a run can only start at Ante 1 to 8"));
+        }
+        s.skip_to(ante, rng);
+    }
     for &(hand, level) in &start.levels {
         if level < 1 {
-            return Err(Illegal("牌型等级最低是 1"));
+            return Err(Illegal("the lowest hand level is 1"));
         }
         s.levels.0[hand as usize] = level;
     }
     if start.consumables.len() > s.consumable_slots {
-        return Err(Illegal("消耗牌超过槽位数"));
+        return Err(Illegal("more consumables than slots"));
     }
     for &c in &start.consumables {
         let ok = match c {
@@ -268,7 +269,7 @@ fn apply_start(s: &mut State, start: &Start, rng: &mut Source) -> Result<(), Ill
             Consumable::Spectral(_) => false,
         };
         if !ok {
-            return Err(Illegal("槽位里只能放可用的塔罗牌和星球牌"));
+            return Err(Illegal("slots can only hold usable Tarot and Planet cards"));
         }
         s.consumables.push(c);
         s.in_play |= 1 << c.index();

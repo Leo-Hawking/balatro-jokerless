@@ -1,18 +1,18 @@
-//! 计分对照：同一批随机局面，原版和模拟器各算一次，逐项比较。
+//! Scoring comparison: the original and the simulator score the same random positions, and every value is compared.
 //!
 //!     cargo run --release -p balatro-diff -- [--full] [--hands N] [--jobs N] [--seed N]
 //!
-//! 整局回放对照见 replay.rs：
+//! Replays of whole runs, see replay.rs:
 //!
 //!     cargo run --release -p balatro-diff -- --replay [--steps N] [--jobs N] [--seed N] [--speed N] [--game N]
 //!
-//! 蒙特卡洛见 monte_carlo.rs：
+//! Monte Carlo, see monte_carlo.rs:
 //!
-//!     cargo run --release -p balatro-diff -- --monte-carlo [--samples N] [--games N] [--jobs N] [--output 文件]
+//!     cargo run --release -p balatro-diff -- --monte-carlo [--samples N] [--games N] [--jobs N] [--output FILE]
 //!
-//! 真机抽查见 probe.rs 和 oracle/real/：先 --probe-plan <目录>，真机跑完再 --probe-check <目录>。
+//! Checks in the real game, see probe.rs and oracle/real/: first --probe-plan <dir>, and once the game has run, --probe-check <dir>. With --games <file> on both, the runs in that file are played.
 //!
-//! 默认直接调用原版计分函数；--full 走完整的出牌流程，慢得多，用来确认前者没有失真。
+//! By default the original scoring functions are called directly; --full goes through the whole process of playing a hand. That is much slower and shows that the short way does not distort anything.
 
 mod case;
 mod coverage;
@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-/// 连续这么多手用同一个盲注，省去原版反复换盲注的开销
+/// This many hands in a row use the same blind, because changing it in the original is slow
 const BLIND_RUN: u64 = 20;
 
 #[derive(Default)]
@@ -51,20 +51,20 @@ impl Report {
         if ours != theirs {
             self.different += 1;
             if self.examples.len() < 3 {
-                self.examples.push(format!("{case:#?}\n模拟器 {ours:?}\n原版   {theirs:?}"));
+                self.examples.push(format!("{case:#?}\nsimulator {ours:?}\noriginal  {theirs:?}"));
             }
         }
-        self.count(format!("牌型 {}", ours.hand.key()));
-        self.count(format!("盲注 {}", case.blind.blind.key()));
+        self.count(format!("hand type {}", ours.hand.key()));
+        self.count(format!("blind {}", case.blind.blind.key()));
         if ours.mult == 0.0 {
-            self.count("事件 被 Boss 判为不得分".into());
+            self.count("event ruled out by the Boss".into());
             return;
         }
         if !ours.shattered.is_empty() {
-            self.count("事件 玻璃牌碎掉".into());
+            self.count("event Glass Card broke".into());
         }
         if !ours.hooked.is_empty() {
-            self.count("事件 The Hook 弃牌".into());
+            self.count("event discard by The Hook".into());
         }
         let scoring = poker_hand(&case.played).1;
         for (i, c) in case.played.iter().enumerate() {
@@ -82,23 +82,23 @@ impl Report {
         }
     }
     fn print(&self) {
-        for (kind, expected) in [("牌型", HandKind::ALL.len()), ("盲注", Blind::ALL.len()), ("组合", 180), ("事件", 3)] {
+        for (kind, expected) in [("hand type", HandKind::ALL.len()), ("blind", Blind::ALL.len()), ("combination", 180), ("event", 3)] {
             let rows: Vec<_> = self.seen.iter().filter(|(k, _)| k.starts_with(kind)).collect();
             match rows.iter().min_by_key(|(_, n)| **n) {
-                Some((k, n)) => println!("{kind}：出现 {} / {expected} 种，最少的是 {k}，{n} 次", rows.len()),
-                None => println!("{kind}：出现 0 / {expected} 种"),
+                Some((k, n)) => println!("{kind}: {} of {expected} seen, least often {k}, {n} times", rows.len()),
+                None => println!("{kind}: 0 of {expected} seen"),
             }
         }
         for e in self.examples.iter().take(3) {
-            println!("---- 不一致\n{e}");
+            println!("---- different\n{e}");
         }
-        println!("{} 手，{} 手不一致", self.hands, self.different);
+        println!("{} hands, {} different", self.hands, self.different);
     }
 }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str, default: u64| {
-        args.iter().position(|a| a == name).map_or(default, |i| args[i + 1].parse().expect("参数应为数字"))
+        args.iter().position(|a| a == name).map_or(default, |i| args[i + 1].parse().expect("the option needs a number"))
     };
     let full = args.iter().any(|a| a == "--full");
     let hands = option("--hands", if full { 1_000 } else { 1_000_000 });
@@ -112,10 +112,10 @@ fn main() {
     }
     let path = |name: &str| args.iter().position(|a| a == name).map(|i| Path::new(&args[i + 1]));
     if let Some(dir) = path("--probe-plan") {
-        return probe::plan(dir, option("--jobs", 4) as usize);
+        return probe::plan(dir, option("--jobs", 4) as usize, path("--games"));
     }
     if let Some(dir) = path("--probe-check") {
-        std::process::exit(!probe::check(dir, option("--jobs", 4) as usize) as i32);
+        std::process::exit(!probe::check(dir, option("--jobs", 4) as usize, path("--games")) as i32);
     }
     if args.iter().any(|a| a == "--monte-carlo") {
         let output = path("--output");
@@ -156,11 +156,11 @@ fn main() {
             })
             .collect();
         for w in workers {
-            report.merge(w.join().expect("对照线程出错"));
+            report.merge(w.join().expect("a comparison thread failed"));
         }
     });
     report.print();
-    println!("用时 {:.1} 秒，{jobs} 个进程", start.elapsed().as_secs_f64());
+    println!("{:.1} seconds, {jobs} processes", start.elapsed().as_secs_f64());
     if report.different > 0 {
         std::process::exit(1);
     }

@@ -1,4 +1,4 @@
--- LÖVE 的空实现：没有画面、声音、线程和存档；时间由驱动推进。
+-- An empty LÖVE: no graphics, sound, threads or saves; the driver moves the clock.
 return function(src)
   local clock = { now = 0 }
   local function nothing() end

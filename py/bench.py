@@ -1,4 +1,4 @@
-"""Python 接口的吞吐量：python py/bench.py [秒数] [进程数]。结果记在 docs/API.md。"""
+"""Throughput of the Python interface: python py/bench.py [SECONDS] [PROCESSES]. The results are in docs/API.md."""
 
 import random
 import sys
@@ -9,7 +9,7 @@ from balatro_rl import Env
 
 
 def games(job):
-    """完整地打随机对局，每步都 observe。返回步数。"""
+    """Plays whole random runs, observing every step if asked to. Returns the number of steps."""
     seed, seconds, observe = job
     rng, steps, end = random.Random(seed), 0, time.perf_counter() + seconds
     while time.perf_counter() < end:
@@ -24,7 +24,7 @@ def games(job):
 
 
 def sample(count):
-    """随机对局里的局面。"""
+    """Positions from random runs."""
     rng, out, seed = random.Random(0), [], 0
     while len(out) < count:
         seed += 1
@@ -43,7 +43,7 @@ def rate(name, seconds, states, f):
             f(env, action)
         n += len(states)
     each = (time.perf_counter() - begin) / n
-    print(f"{name:<24}{1 / each:>12,.0f} 次/秒{each * 1e6:>8.2f} 微秒/次")
+    print(f"{name:<24}{1 / each:>12,.0f} per second{each * 1e6:>8.2f} µs each")
 
 
 def main():
@@ -55,11 +55,11 @@ def main():
     rate("clone + resample_hidden", seconds, states, lambda e, a: e.clone().resample_hidden(1))
     rate("observe", seconds, states, lambda e, a: e.observe())
     rate("legal_actions", seconds, states, lambda e, a: e.legal_actions())
-    print(f"随机对局，1 进程：{games((0, seconds, False)) / seconds:,.0f} 步/秒")
-    print(f"随机对局 + observe，1 进程：{games((0, seconds, True)) / seconds:,.0f} 步/秒")
+    print(f"random runs, 1 process: {games((0, seconds, False)) / seconds:,.0f} steps per second")
+    print(f"random runs + observe, 1 process: {games((0, seconds, True)) / seconds:,.0f} steps per second")
     with Pool(workers) as pool:
         total = sum(pool.map(games, [(i << 32, seconds, True) for i in range(workers)], chunksize=1))
-    print(f"随机对局 + observe，{workers} 进程：{total / seconds:,.0f} 步/秒")
+    print(f"random runs + observe, {workers} processes: {total / seconds:,.0f} steps per second")
 
 
 if __name__ == "__main__":

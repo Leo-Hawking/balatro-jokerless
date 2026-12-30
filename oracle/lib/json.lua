@@ -1,4 +1,4 @@
--- 紧凑的 JSON 编解码。对象的键按字母排序，数字能无损还原。
+-- Compact JSON encoder and decoder. Object keys are sorted, and numbers survive without loss.
 local M = {}
 M.null = setmetatable({}, { __tostring = function() return 'null' end })
 local list_mt = {}
@@ -41,7 +41,7 @@ function M.decode(s)
   local pos = 1
   local value
   local function skip() pos = s:find('%S', pos) or #s + 1 end
-  local function fail(what) error('JSON 第 ' .. pos .. ' 个字符：' .. what, 0) end
+  local function fail(what) error('JSON character ' .. pos .. ': ' .. what, 0) end
   local function str()
     local out = {}
     pos = pos + 1
@@ -50,11 +50,11 @@ function M.decode(s)
       if a then out[#out + 1] = s:sub(a, b); pos = b + 1 end
       local c = s:sub(pos, pos)
       if c == '"' then pos = pos + 1; return table.concat(out) end
-      if c ~= '\\' then fail('字符串没有结束') end
+      if c ~= '\\' then fail('the string does not end') end
       local e = s:sub(pos + 1, pos + 1)
       if e == 'u' then
         local code = tonumber(s:sub(pos + 2, pos + 5), 16)
-        if not code or code > 127 then fail('只支持 ASCII 的 \\u 转义') end
+        if not code or code > 127 then fail('only ASCII \\u escapes are supported') end
         out[#out + 1] = string.char(code); pos = pos + 6
       else
         out[#out + 1] = escapes[e] or e; pos = pos + 2
@@ -72,14 +72,14 @@ function M.decode(s)
       if s:sub(pos, pos) == close then pos = pos + 1; return t end
       while true do
         if object then
-          skip(); if s:sub(pos, pos) ~= '"' then fail('缺少键') end
+          skip(); if s:sub(pos, pos) ~= '"' then fail('a key is missing') end
           local k = str(); skip()
-          if s:sub(pos, pos) ~= ':' then fail('缺少冒号') end
+          if s:sub(pos, pos) ~= ':' then fail('a colon is missing') end
           pos = pos + 1; t[k] = value()
         else t[#t + 1] = value() end
         skip()
         local d = s:sub(pos, pos); pos = pos + 1
-        if d == close then return t elseif d ~= ',' then fail('缺少逗号') end
+        if d == close then return t elseif d ~= ',' then fail('a comma is missing') end
       end
     end
     for word, v in next, { ['true'] = true, ['false'] = false } do
@@ -88,12 +88,12 @@ function M.decode(s)
     if s:sub(pos, pos + 3) == 'null' then pos = pos + 4; return nil end
     local a, b = s:find('^-?[%d.eE+-]+', pos)
     local n = a and tonumber(s:sub(a, b))
-    if not n then fail('无法识别') end
+    if not n then fail('not recognized') end
     pos = b + 1
     return n
   end
   local v = value(); skip()
-  if pos <= #s then fail('多余内容') end
+  if pos <= #s then fail('unexpected text at the end') end
   return v
 end
 return M

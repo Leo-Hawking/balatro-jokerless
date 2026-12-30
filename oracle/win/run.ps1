@@ -1,5 +1,5 @@
-# 用游戏自带的 lua51.dll（LuaJIT 2.0.5）运行一个 Lua 脚本。
-# 脚本里可用的全局变量：SRC 源码目录，IN 输入文件，OUT 输出文件。
+# Runs a Lua script with the game's own lua51.dll (LuaJIT 2.0.5).
+# Global variables for the script: SRC is the source folder, IN the input file, OUT the output file.
 param($Dll,$Script,$Src,$In,$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"

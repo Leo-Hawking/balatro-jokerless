@@ -1,4 +1,4 @@
-//! 和原版驱动通信，见 oracle/README.md。
+//! Talks to the original driver, see oracle/README.md.
 
 use crate::case::{Case, Outcome, STREAMS};
 use balatro_engine::card::{Card, Edition, Suit};
@@ -52,7 +52,7 @@ fn used_hands(bits: u16) -> impl Iterator<Item = HandKind> {
     HandKind::ALL.into_iter().filter(move |&h| bits >> h as u16 & 1 == 1)
 }
 
-/// score_batch 的一行输入
+/// One input line for score_batch
 fn encode(c: &Case) -> String {
     let cards = |list: &[Card]| {
         join(list.iter().map(|c| {
@@ -77,7 +77,7 @@ fn encode(c: &Case) -> String {
 }
 fn decode(line: &str) -> Outcome {
     let f: Vec<&str> = line.split_whitespace().collect();
-    assert_eq!(f.len(), 12, "原版驱动的回复格式不对：{line}");
+    assert_eq!(f.len(), 12, "unexpected reply from the original driver: {line}");
     let number = |i: usize| f[i].parse::<f64>().unwrap();
     Outcome {
         hand: HandKind::ALL[f[0].parse::<usize>().unwrap() - 1],
@@ -101,7 +101,7 @@ impl Oracle {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("启动原版驱动失败");
+            .expect("could not start the original driver");
         let input = BufWriter::new(child.stdin.take().unwrap());
         let output = BufReader::new(child.stdout.take().unwrap());
         Self { child, input, output }
@@ -109,10 +109,10 @@ impl Oracle {
     fn line(&mut self) -> String {
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
-        assert!(!line.is_empty(), "原版驱动提前退出：{:?}", self.child.wait());
+        assert!(!line.is_empty(), "the original driver exited early: {:?}", self.child.wait());
         line
     }
-    /// 发一条命令，原样返回回复
+    /// Sends one command and returns the reply as it is
     pub fn request(&mut self, command: &Value) -> Value {
         writeln!(self.input, "{command}").unwrap();
         self.input.flush().unwrap();
@@ -128,7 +128,7 @@ impl Oracle {
         self.send(json!({"cmd": "step", "action": "play_blind", "quiet": true}));
     }
 
-    /// 直接调用原版计分函数，跳过动画。用完这个进程就退出
+    /// Calls the original scoring functions directly, without animations. The process ends afterwards
     pub fn score_batch(mut self, cases: impl Iterator<Item = Case> + Send + Clone, mut each: impl FnMut(Case, Outcome)) {
         self.start_first_hand();
         let Self { mut child, mut input, output } = self;
@@ -144,22 +144,22 @@ impl Oracle {
             });
             let mut lines = output.lines();
             for case in cases {
-                let line = lines.next().expect("原版驱动少回了几行").unwrap();
+                let line = lines.next().expect("the original driver returned too few lines").unwrap();
                 each(case, decode(&line));
             }
-            assert!(lines.next().is_none(), "原版驱动多回了几行");
+            assert!(lines.next().is_none(), "the original driver returned too many lines");
         });
         assert!(child.wait().unwrap().success());
     }
 
-    /// 摆好局面后走完整的出牌流程。拿不到的中间值（筹码、倍率、弃掉的位置）用模拟器的填上，不参与比较
+    /// Sets up the position and goes through the whole process of playing the hand. Values that cannot be read (chips, mult, discarded positions) are filled in from the simulator and not compared
     pub fn play(&mut self, c: &Case, ours: &Outcome) -> Outcome {
         self.start_first_hand();
         let card = |c: &Card| {
             json!({"card": front(c), "center": center(c), "edition": edition(c),
                 "seal": c.seal.map(|s| s.key()), "played_this_ante": c.played_this_ante})
         };
-        // 创建序号由原版按摆放次序给，与局面里的不同，所以调用方要先把序号改成次序
+        // the original numbers the cards in the order they are placed, so the caller has to renumber the case in that order first
         let hand: Vec<_> = c.played.iter().chain(&c.held).map(card).collect();
         let mut levels = serde_json::Map::new();
         for h in HandKind::ALL {
@@ -181,13 +181,13 @@ impl Oracle {
         }
         let before = self.send(json!({"cmd": "set_state", "state": state}));
         for (theirs, card) in before["state"]["hand"].as_array().unwrap().iter().zip(c.played.iter().chain(&c.held)) {
-            assert_eq!(theirs["debuff"], card.debuffed, "是否失效不一致：{card:?} {:?}", c.blind.blind);
+            assert_eq!(theirs["debuff"], card.debuffed, "debuff differs: {card:?} {:?}", c.blind.blind);
         }
         let positions: Vec<_> = (1..=c.played.len()).collect();
         let reply = self.send(json!({"cmd": "step", "action": "play", "cards": positions}));
         let s = &reply["state"];
         let hand = HandKind::ALL.into_iter().find(|h| s["last_hand"] == h.key()).unwrap();
-        // 碎掉的牌不再出现在任何牌区；打出的牌创建序号连续
+        // a broken card is no longer in any area; the played cards have consecutive creation numbers
         let first = before["state"]["hand"][0]["id"].as_u64().unwrap();
         let alive: Vec<u64> = ["hand", "deck", "discard"]
             .iter()

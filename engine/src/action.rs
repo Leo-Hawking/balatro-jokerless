@@ -1,36 +1,36 @@
-//! 动作定义，见 docs/PLAN.md 第 6 节。
+//! Actions, see docs/PLAN.md section 6.
 
-/// 手牌位置的位掩码。The Serpent 会让手牌超过 8 张，所以用 64 位。
+/// Bit mask of hand positions. 64 bits, because The Serpent can push the hand past 8 cards.
 pub type CardSet = u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Targets {
     None,
     Set(CardSet),
-    /// Death：`change` 变成 `copy_from` 的样子
+    /// Death: the card at `change` becomes a copy of the one at `copy_from`
     Ordered { change: u8, copy_from: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
-    // 选盲注
+    // Choosing a blind
     PlayBlind,
     SkipBlind,
     RerollBoss,
-    // 局内
+    // During a round
     Play(CardSet),
     Discard(CardSet),
-    // 商店
+    // In the shop
     BuyCard(u8),
     BuyAndUse(u8),
     BuyVoucher(u8),
     OpenPack(u8),
     Reroll,
     LeaveShop,
-    // 开包
+    // Inside a pack
     PickFromPack { index: u8, targets: Targets },
     SkipPack,
-    // 随时
+    // At any time
     UseConsumable { slot: u8, targets: Targets },
     SellConsumable(u8),
 }

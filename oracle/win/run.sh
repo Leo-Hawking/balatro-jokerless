@@ -1,5 +1,5 @@
 #!/bin/bash
-# 用法：run.sh <脚本.lua> <输入文件> <输出文件>。需要 WSL2；游戏目录可用 BALATRO_DIR 指定。
+# Usage: run.sh <script.lua> <input file> <output file>. Needs WSL2; BALATRO_DIR can point to the game folder.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 dir=${BALATRO_DIR:-/mnt/d/SteamLibrary/steamapps/common/Balatro}

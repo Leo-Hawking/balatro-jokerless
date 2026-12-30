@@ -1,16 +1,15 @@
-# Balatro Jokerless simulator
+# Balatro Jokerless: simulator and player
 
-A simulator for Balatro's Jokerless challenge, written in Rust with a Python training interface. Its rules have been compared step by step with the original game, version 1.0.1o-FULL. The end goal is to train a model that can beat Ante 8.
+A simulator for Balatro's Jokerless challenge, written in Rust with a Python training interface, and a neural network that learned to play it. The rules have been compared step by step with the original game, version 1.0.1o-FULL.
 
-**Status**: phase 1 (simulator and verification, M0 to M6) is complete and tagged `v1.0`. Training has not started, and there is no baseline win rate yet.
-
-**Next step**: get a baseline win rate with "search for plays, rules for the shop", then start training (PLAN section 5).
+**The player beats all 8 Antes in 37.7% of games**, measured on 8,192 openings it had never seen. It gets no more information than a human player. Games of an earlier version were repeated in the real Balatro, and all of their more than 1,100 steps matched.
 
 ## Which document to read
 
 | To do this | Read |
 |---|---|
-| See what was built and how far it was verified | [docs/report.html](docs/report.html), in a browser |
+| See how the simulator was built and how far it was verified | [docs/report.html](docs/report.html), in a browser |
+| Understand, train or watch the player | [docs/TRAINING.md](docs/TRAINING.md) |
 | Write search or training code in Python | [docs/API.md](docs/API.md) |
 | Create a branch or worktree, merge, push | [docs/WORKFLOW.md](docs/WORKFLOW.md) |
 | Change the rules code | The rules in section 2 of [docs/PLAN.md](docs/PLAN.md); source locations and conclusions in [docs/MECHANICS.md](docs/MECHANICS.md) |
@@ -30,6 +29,12 @@ cargo test --release
 pytest tests/leak
 ```
 
+The player also needs PyTorch (`pip install torch`); without it its tests are skipped. To read a game it plays, step by step:
+
+```bash
+python -m training.replay player 2190000
+```
+
 Tests that compare with the original also need the game files in `vendor/`. Prepare them from your own copy of the game as described in PLAN section 3.2. Without them those tests are skipped.
 
 ## Layout
@@ -40,9 +45,10 @@ Tests that compare with the original also need the game files in `vendor/`. Prep
 | `py/` | Python bindings, with type stubs in `balatro_rl.pyi` |
 | `oracle/` | Runs the original code headless as the ground truth; `real/` holds the real-game checks |
 | `diff/` | Comparison tools: scoring, full replays, Monte Carlo, real-game logs |
+| `training/` | The player: the trained network `player.pt`, training, exams. See [docs/TRAINING.md](docs/TRAINING.md) |
 | `tables/` | Values exported from the original by `oracle/export_tables.lua`; do not edit by hand |
 | `tests/` | Python tests |
-| `vendor/`, `data/` | Original game files, real-game logs. Local only, not committed |
+| `vendor/`, `data/` | Original game files; real-game logs, training runs, exams. Local only, not committed |
 
 ## For the next agent
 
@@ -53,4 +59,4 @@ Tests that compare with the original also need the game files in `vendor/`. Prep
 - **If `cargo` prints nothing and hangs**, put `RUSTC_WRAPPER=` in front of the command to bypass `sccache`.
 - **`oracle/real/` launches copies of the game on the Windows desktop.** Ask the user before running it.
 - `vendor/` must never be committed, uploaded or pasted into documents.
-- Documents are in English. Code comments and tool output are still in Chinese.
+- Everything on `main` is in English: documents, comments, and what the tools print.

@@ -83,6 +83,19 @@ def test_go_resumes_and_skips_finished_steps(one, tmp_path, monkeypatch):
     assert len(calls) == 6
 
 
+@pytest.mark.parametrize("wins, done", [([400, 440, 480, 481, 482, 700], 4), ([400, 380, 390, 700], 2), ([400, 440, 480, 520], 3)])
+def test_on_stops_when_two_rounds_add_nothing(wins, done, monkeypatch, capsys):
+    """每一轮从上一轮的结果接着练，编号不重用；最近两轮合起来涨得看得出来就继续，看不出来就停，编号用完也停。"""
+    scores = {n: np.where(np.arange(1000) < w, 24, 9) for n, w in zip(["win", *(f"on{k}" for k in range(1, 9))], wins)}
+    ran = []
+    monkeypatch.setattr(rounds, "stage", lambda name, fresh=False: scores[name])
+    monkeypatch.setattr(rounds, "go", lambda *a: ran.append(a) or f"T8-{a[1]}-mean")
+    assert rounds.on("T8-win-mean", "win", "on", [*range(253, 253 + 3 * (len(wins) - 1))]) == ["win", *(f"on{k}" for k in range(1, done + 1))]
+    assert [r[0] for r in ran] == ["T8-win-mean", *(f"T8-on{k}-mean" for k in range(1, done))]
+    assert [s for r in ran for s in r[2]] == [*range(253, 253 + 3 * done)]
+    assert ("还没有练到涨不动" in capsys.readouterr().out) == (done == len(wins) - 1 and wins[-1] == 520)
+
+
 def test_recipe_is_what_the_trainer_understands():
     """练法里的每个参数，training.joint 都认得，名目也都对；能做的动作全部放开，接着练才不会丢掉已经学会的。"""
     names, values = rounds.RECIPE[::2], rounds.RECIPE[1::2]

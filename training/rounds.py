@@ -1,6 +1,7 @@
 """一轮一轮接着练：校准起点，三次独立训练，参数取平均，用同一批开局考试，和别的版本成对地比。
 
     python -m training.rounds go 起点运行名 r2 --seeds 201 202 203   # 从头到尾一轮，约 95 分钟，存成 T8-r2-mean。做完的步骤再跑会跳过，断了重跑这一行就行。起点是合成一个的网络（onenet.py）就用 onelearn 练，一样写
+    python -m training.rounds on 起点运行名 起点的名目 on --seeds 253 254 … 270    # 一轮接一轮，练到涨不动为止：三个编号一轮，存成 T8-on1-mean、T8-on2-mean……断了重跑这一行
     python -m training.rounds exam 名目 运行名[,运行名,运行名]        # 只考试：8,192 局，写几个运行名就是一起投票；考过的不重考
     python -m training.rounds mean 新名字 运行名1 运行名2 运行名3     # 只取平均，存成一次运行
     python -m training.rounds tell 名目 名目 …                       # 各自的成绩，和第一个比多几个百分点
@@ -76,6 +77,26 @@ def go(start, tag, seeds, more=()):
     return new
 
 
+def on(start, name, tag, seeds):
+    """从 start（考试名目是 name）一轮接一轮练，每三个编号一轮。最近两轮合起来涨的分不清是不是运气（95% 误差含零）就停，返回考过的名目，起点在最前。
+
+    看两轮不看一轮：考试误差约 1.3 个百分点，一轮真涨 1 个也常常看不出来，两轮合起来涨 2 个就多半看得出来。"""
+    names = [name]
+    for k in range(len(seeds) // 3):
+        names.append(f"{tag}{k + 1}")
+        start = go(start, names[-1], seeds[3 * k : 3 * k + 3])
+        print("\n".join(tell(names)), flush=True)
+        if len(names) > 2:
+            gain, error = versus(stage(names[-1]) == 24, stage(names[-3]) == 24)
+            print(f"最近两轮合起来 {gain:+.2f} ±{error:.2f}", flush=True)
+            if gain <= error:
+                print("涨不动了，停下", flush=True)
+                break
+    else:
+        print("编号用完了，还没有练到涨不动", flush=True)
+    return names
+
+
 def openings(fresh=False):
     """fresh：False 是每一轮都用的那批，True 是确认第一版的那批，"final" 是确认最终版的那批。"""
     return [*(CONFIRM12 if fresh == "final" else CONFIRM11[HALF:] if fresh else CONFIRM11[:HALF])]
@@ -118,7 +139,7 @@ def tell(names, fresh=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["go", "mean", "exam", "tell"])
+    parser.add_argument("what", choices=["go", "on", "mean", "exam", "tell"])
     parser.add_argument("name")
     parser.add_argument("runs", nargs="*")
     parser.add_argument("--seeds", type=int, nargs="+", help="每次训练一个编号，决定它打哪些开局。用过的不要再用")
@@ -127,6 +148,8 @@ def main():
     args = parser.parse_args()
     if args.what == "go":
         go(args.name, args.runs[0], args.seeds, args.more.split())
+    elif args.what == "on":
+        on(args.name, *args.runs, args.seeds)
     elif args.what == "mean":
         merge(args.name, args.runs)
     elif args.what == "exam":

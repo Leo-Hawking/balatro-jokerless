@@ -3,7 +3,7 @@
 import random
 
 import pytest
-from balatro_rl import BOSSES, CONSUMABLES, HANDS, VOUCHERS, Env
+from balatro_jokerless import BOSSES, CONSUMABLES, HANDS, VOUCHERS, Env
 
 FLIPS = ["bl_house", "bl_wheel", "bl_fish", "bl_mark"]
 

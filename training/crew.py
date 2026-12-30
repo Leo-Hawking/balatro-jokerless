@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 import numpy as np
 import torch
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 from .encoding import DEVICE, ITEM, LOOKED, N_CHOICES, N_HAND, digits, reshaped, shop_digits, upload, width
 from .consumables import AIMS

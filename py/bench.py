@@ -5,7 +5,7 @@ import sys
 import time
 from multiprocessing import Pool
 
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 
 def games(job):

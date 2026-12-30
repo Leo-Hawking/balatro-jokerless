@@ -6,7 +6,7 @@ import itertools
 
 import numpy as np
 import torch
-from balatro_rl import ENHANCEMENTS
+from balatro_jokerless import ENHANCEMENTS
 
 from .encoding import (
     C, DEVICE, FAITHFUL, GRID, HOLD, LAST_USED, N_HAND, N_HOLD, NUMS, SLOT_F, WIDE, Raw, by_width, const, masks_within, num, preview, rows, rules, small_enough, width,

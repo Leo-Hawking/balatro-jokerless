@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 import torch
-from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS
+from balatro_jokerless import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS
 from torch import Tensor
 from torch.nn.functional import one_hot
 from torch.utils._pytree import tree_map

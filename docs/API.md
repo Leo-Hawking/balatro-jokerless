@@ -1,10 +1,10 @@
 # Training interface
 
-Python package `balatro_rl`, with type stubs in [py/balatro_rl.pyi](../py/balatro_rl.pyi). Install: `maturin develop --release -m py/Cargo.toml`.
+Python package `balatro_jokerless`, with type stubs in [py/balatro_jokerless.pyi](../py/balatro_jokerless.pyi). Install: `maturin develop --release -m py/Cargo.toml`.
 
 ```python
 import random
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 env, done = Env(seed=1, score_scale=0.2), False
 while not done:
@@ -35,7 +35,7 @@ A fuller example: for each candidate action, resample several times, play random
 
 ```python
 import random
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 def rollout(env, action, seed):
     """Resample, take this action, then play randomly to the end of the round. Returns the points scored."""

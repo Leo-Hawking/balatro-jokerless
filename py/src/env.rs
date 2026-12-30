@@ -11,7 +11,7 @@ fn illegal(e: Illegal) -> PyErr {
     error(e.0)
 }
 
-/// One Jokerless run. Documented in balatro_rl.pyi
+/// One Jokerless run. Documented in balatro_jokerless.pyi
 #[pyclass]
 struct Env(env::Env);
 

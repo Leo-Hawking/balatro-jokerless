@@ -21,7 +21,7 @@ import sys
 import zlib
 
 import numpy as np
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 from . import DATA
 from .crew import Start

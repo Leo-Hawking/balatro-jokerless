@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 game=${BALATRO_DIR:-/mnt/d/SteamLibrary/steamapps/common/Balatro}
 power=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 temp=$(cd /mnt/c && "$power" -NoProfile -Command '[IO.Path]::GetTempPath()' | tr -d '\r')
-base="$(wslpath "$temp")/balatro-rl-probe"
+base="$(wslpath "$temp")/balatro-jokerless-probe"
 
 (cd "$game" && sha256sum -c "$root/vendor/Balatro.exe.sha256")
 trap 'if [ -n "${maker:-}" ]; then kill "$maker" 2>/dev/null || true; fi; rm -rf "${base:?}"' EXIT # it holds a copy of the game, so delete it even after an error

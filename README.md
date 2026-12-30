@@ -42,7 +42,7 @@ Tests that compare with the original also need the game files in `vendor/`. Prep
 | Directory | Contents |
 |---|---|
 | `engine/` | The simulator. `game.rs` game flow, `score.rs` scoring, `rng.rs` both random number sources, `env.rs` training interface, `observe.rs` visible state |
-| `py/` | Python bindings, with type stubs in `balatro_rl.pyi` |
+| `py/` | Python bindings, with type stubs in `balatro_jokerless.pyi` |
 | `oracle/` | Runs the original code headless as the ground truth; `real/` holds the real-game checks |
 | `diff/` | Comparison tools: scoring, full replays, Monte Carlo, real-game logs |
 | `training/` | The player: the trained network `player.pt`, training, exams. See [docs/TRAINING.md](docs/TRAINING.md) |

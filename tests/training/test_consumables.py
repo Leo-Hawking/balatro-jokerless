@@ -9,7 +9,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from balatro_rl import Env  # noqa: E402
+from balatro_jokerless import Env  # noqa: E402
 
 from training.consumables import AIMS, N_AIMS, allowed, apply, held_tarots, prospects  # noqa: E402
 from training.encoding import DEVICE, HOLD, N_HAND, N_HOLD, WIDE, by_width, encode, features, num, rows, width  # noqa: E402

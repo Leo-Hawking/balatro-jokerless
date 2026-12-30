@@ -19,30 +19,30 @@ One task = one branch = one worktree = one agent. This keeps parallel agents fro
 
 ## Worktrees
 
-- The main checkout `~/balatro-rl` stays on `main` and is not used for development.
-- Worktrees live **outside** the repository, in `~/balatro-rl-worktrees/`, named after the branch with `/` replaced by `-`.
+- The main checkout `~/balatro-jokerless` stays on `main` and is not used for development.
+- Worktrees live **outside** the repository, in `~/balatro-jokerless-worktrees/`, named after the branch with `/` replaced by `-`.
 
 Create one:
 
 ```bash
-cd ~/balatro-rl
+cd ~/balatro-jokerless
 git fetch origin && git merge --ff-only origin/main
-git worktree add ../balatro-rl-worktrees/feat-array-observe -b feat/array-observe main
-cd ../balatro-rl-worktrees/feat-array-observe
+git worktree add ../balatro-jokerless-worktrees/feat-array-observe -b feat/array-observe main
+cd ../balatro-jokerless-worktrees/feat-array-observe
 ```
 
 Files that are not committed do not appear in a new worktree. Set them up like this:
 
 ```bash
-ln -s ~/balatro-rl/vendor vendor      # original game files, read-only
-ln -s ~/balatro-rl/.tools .tools      # LuaJIT; only if ~/balatro-rl/.tools exists
+ln -s ~/balatro-jokerless/vendor vendor      # original game files, read-only
+ln -s ~/balatro-jokerless/.tools .tools      # LuaJIT; only if ~/balatro-jokerless/.tools exists
 python3 -m venv .venv && source .venv/bin/activate
 pip install "maturin>=1.17,<2" pytest numpy scipy
 maturin develop --release -m py/Cargo.toml
 ```
 
 - **Every worktree needs its own `.venv` and `target/`.** A shared `.venv` would import the package built from another branch.
-- **Do not link `data/`.** Each worktree writes to its own. Copy results worth keeping to `~/balatro-rl/data/<branch>/` before removing the worktree.
+- **Do not link `data/`.** Each worktree writes to its own. Copy results worth keeping to `~/balatro-jokerless/data/<branch>/` before removing the worktree.
 - **Only one heavy job at a time across all worktrees** (replays, Monte Carlo, training). They share the same 12 GB of memory and 32 threads.
 
 ## Merging and pushing
@@ -53,7 +53,7 @@ maturin develop --release -m py/Cargo.toml
 4. **Merge and push to `main` only when the user has asked for it.** Then:
 
 ```bash
-cd ~/balatro-rl
+cd ~/balatro-jokerless
 git merge --ff-only feat/array-observe
 git push origin main
 ```
@@ -66,8 +66,8 @@ Commits use the GitHub noreply address, never a personal one. Check with `git lo
 
 ```bash
 git worktree list
-git -C ../balatro-rl-worktrees/feat-array-observe status --short --ignored   # look before deleting
-git worktree remove ../balatro-rl-worktrees/feat-array-observe
+git -C ../balatro-jokerless-worktrees/feat-array-observe status --short --ignored   # look before deleting
+git worktree remove ../balatro-jokerless-worktrees/feat-array-observe
 git branch -d feat/array-observe
 ```
 

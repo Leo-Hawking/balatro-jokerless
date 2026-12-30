@@ -33,7 +33,7 @@ impl Streams {
 }
 
 #[pymodule]
-fn balatro_rl(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn balatro_jokerless(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Streams>()?;
     env::register(m)
 }

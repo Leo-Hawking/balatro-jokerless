@@ -130,11 +130,11 @@ def test_start_is_jokerless():
 
 def test_first_shuffle_matches_our_rng():
     """The first shuffle depends only on the seed, so our own random numbers give the same order."""
-    balatro_rl = pytest.importorskip("balatro_rl")
+    balatro_jokerless = pytest.importorskip("balatro_jokerless")
     with Oracle() as oracle:
         for seed in ["BBBBBBB", "M2SEED1", "7LB2WVPK"]:
             deck = [c["id"] for c in oracle.start(seed)["deck"]]
-            assert deck == balatro_rl.Streams(seed).shuffled("shuffle", 52)
+            assert deck == balatro_jokerless.Streams(seed).shuffled("shuffle", 52)
 
 
 def test_call_original_function():

@@ -9,7 +9,7 @@ try:
 except ImportError:
     collect_ignore_glob = ["test_*.py"]
 else:
-    from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env
+    from balatro_jokerless import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS, Env
 
     from training.crew import Squad, drive
     from training.encoding import DEVICE, N_HAND, PICKS, encode, features

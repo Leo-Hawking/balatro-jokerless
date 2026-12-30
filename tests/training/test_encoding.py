@@ -8,7 +8,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from balatro_rl import HANDS, SUITS, Env  # noqa: E402
+from balatro_jokerless import HANDS, SUITS, Env  # noqa: E402
 
 from training.encoding import (  # noqa: E402
     DEVICE, GRID, N_DECK, N_HAND, N_SUB, PICKS, RUNS, WIDE, C, at_boss, by_width, digits, encode, features, guesses, num, potentials, preview, relabel_suits,

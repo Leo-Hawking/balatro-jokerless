@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from balatro_rl import Streams
+from balatro_jokerless import Streams
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "vendor" / "balatro_src"

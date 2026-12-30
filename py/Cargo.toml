@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [lib]
-name = "balatro_rl"
+name = "balatro_jokerless"
 crate-type = ["cdylib"]
 
 [dependencies]

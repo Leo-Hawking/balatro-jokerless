@@ -5,7 +5,7 @@ are worth going for. Some training games therefore start with a changed deck, fr
 Death, is a gift; levels and everything else have to be earned from Ante 1 as usual."""
 
 import numpy as np
-from balatro_rl import EDITIONS, SEALS, SUITS
+from balatro_jokerless import EDITIONS, SEALS, SUITS
 
 PLAIN = [(s, r, None, None, None) for s in SUITS for r in range(2, 15)]  # suit, rank, enhancement, edition, seal
 FIELDS = ("suit", "rank", "enhancement", "edition", "seal")

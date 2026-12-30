@@ -10,7 +10,7 @@ from conftest import opening
 
 torch = pytest.importorskip("torch")
 
-from balatro_rl import Env  # noqa: E402
+from balatro_jokerless import Env  # noqa: E402
 
 from training import learn, replay, rounds  # noqa: E402
 from training.crew import Squad, Start, begin, drive, play_out  # noqa: E402

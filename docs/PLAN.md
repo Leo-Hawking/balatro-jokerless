@@ -35,7 +35,7 @@ Rules in this document have one of three statuses:
 
 ### 3.1 Where things live
 
-- The repository goes in `~/balatro-rl` inside the VM. Do not put it in `/mnt/c`, `/mnt/d` or a shared folder; cross-system I/O is much slower.
+- The repository goes in `~/balatro-jokerless` inside the VM. Do not put it in `/mnt/c`, `/mnt/d` or a shared folder; cross-system I/O is much slower.
 - Copy `Balatro.exe` from the D: drive only once. In WSL2 the D: drive is `/mnt/d`; with VMware or VirtualBox use a shared folder or `scp`.
 - 12 GB of memory is enough. This phase uses only the CPU.
 - Leave the Windows installation of the game as it is; it is used for the final spot checks.
@@ -48,7 +48,7 @@ sudo apt update
 sudo apt install -y build-essential pkg-config git curl unzip luajit python3-venv
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-mkdir -p ~/balatro-rl/vendor && cd ~/balatro-rl && git init
+mkdir -p ~/balatro-jokerless/vendor && cd ~/balatro-jokerless && git init
 printf 'vendor/\ndata/\ntarget/\n.venv/\n' > .gitignore
 
 # Change this to your own path: in Steam, right-click the game, Manage, Browse local files
@@ -71,7 +71,7 @@ pip install maturin pytest numpy scipy
 ### 3.4 Layout
 
 ```
-balatro-rl/
+balatro-jokerless/
   CLAUDE.md            one sentence only: read docs/PLAN.md first, follow section 2 and docs/WORKFLOW.md
   docs/                PLAN.md  MECHANICS.md  DIVERGENCES.md  VERSION.md
   vendor/              original exe and source, local only

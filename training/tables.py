@@ -4,7 +4,7 @@ import itertools
 import json
 
 import numpy as np
-from balatro_rl import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS
+from balatro_jokerless import EDITIONS, ENHANCEMENTS, HANDS, SEALS, SUITS
 
 from . import ROOT
 

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import torch
-from balatro_rl import Env
+from balatro_jokerless import Env
 
 from .crew import Squad, Start, begin, drive, play_out
 from .encoding import PICKS, item_of

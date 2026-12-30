@@ -15,7 +15,7 @@ with the value head, see lookahead.py."""
 from typing import NamedTuple
 
 import torch
-from balatro_rl import SUITS
+from balatro_jokerless import SUITS
 from torch import Tensor, nn
 from torch.nn.functional import one_hot
 from torch.utils._pytree import tree_map

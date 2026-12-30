@@ -13,7 +13,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from balatro_rl import SUITS, Env  # noqa: E402
+from balatro_jokerless import SUITS, Env  # noqa: E402
 
 from training import learn, network, pool, splits  # noqa: E402
 from training.crew import Crew, Squad, Start, drive  # noqa: E402

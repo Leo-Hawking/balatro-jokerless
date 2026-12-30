@@ -2,7 +2,7 @@
 
 A simulator for Balatro's Jokerless challenge, written in Rust with a Python training interface, and a neural network that learned to play it. The rules have been compared step by step with the original game, version 1.0.1o-FULL.
 
-**The player beats all 8 Antes in 37.7% of games**, measured on 8,192 openings it had never seen. It gets no more information than a human player. Games of an earlier version were repeated in the real Balatro, and all of their more than 1,100 steps matched.
+**The player beats all 8 Antes in 38.8% of games**, measured on 8,192 openings it had never seen. It gets no more information than a human player. Games of an earlier version were repeated in the real Balatro, and all of their more than 1,100 steps matched.
 
 ## Which document to read
 

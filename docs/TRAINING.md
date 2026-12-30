@@ -1,6 +1,6 @@
 # The player and its training
 
-A single neural network plays the whole Jokerless challenge. It beats all 8 Antes in **37.7%** of games (95% margin ±1.0 points), measured once on 8,192 openings that nothing had used before.
+A single neural network plays the whole Jokerless challenge. It beats all 8 Antes in **38.8%** of games (95% margin ±1.1 points), measured once on 8,192 openings that nothing had used before.
 
 | | |
 |---|---|
@@ -71,7 +71,12 @@ python -m training.replay player 7QK2M4XA --watch games.jsonl  # prepare a game 
 |---|---:|---:|---:|
 | Two networks, one for blinds and one for shops; a reward for every Ante | 29.4% |  | 4.71 |
 | One network for both; a reward for every Ante | 32.7% | +3.4 ±1.3 | 4.82 |
-| **This player:** one network, every action open, only winning pays | 36.8% | +7.4 ±1.3 | 4.79 |
+| One network, every action open, only winning pays | 36.8% | +7.4 ±1.3 | 4.79 |
+| The same, trained one more round | 38.6% | +9.3 ±1.3 | 4.83 |
+| **This player:** the same, trained two more rounds | 39.9% | +10.6 ±1.3 | 4.81 |
+| The same, trained three more rounds | 39.6% | +10.2 ±1.3 | 4.81 |
+
+**More rounds of the same kind no longer help.** The last two rounds together added 1.0 ±1.3 points, so training stopped there. On the unused openings this player won 1.9 ±1.3 points more than the one before the extra rounds (38.8% and 36.9%). Going further needs a change in how it is trained.
 
 ## Files
 
@@ -87,10 +92,10 @@ python -m training.replay player 7QK2M4XA --watch games.jsonl  # prepare a game 
 
 ## Known weaknesses
 
-- **Half of all games end before Ante 6.** Antes 2 to 4 cost the most, 37% of all games: the deck and the levels are still weak there. Since only winning pays, it gets past Ante 3 a little less often than its predecessor, 69% instead of 72%, and wins more in the end.
+- **Half of all games end before Ante 6.** Antes 2 to 4 cost the most, 38% of all games: the deck and the levels are still weak there. Since only winning pays, it gets past Ante 3 a little less often than its predecessor, 67% instead of 72%, and wins more in the end.
 - **It nearly always plays Straights:** they are the main hand in 93% of its wins, a Flush in the other 7%. It does not turn to Four of a Kind or Full House, even with a deck that would suit them.
 - **It uses a good deck but seldom builds one.** Its winning decks have 50 cards, and the most frequent suit makes up a third of them; in the standard deck it is a quarter.
-- **The Flint, The Water, Violet Vessel and The Wall** cause 36% of the lost Boss fights. It beats The Flint three times out of four, most other Bosses nine times out of ten.
-- **Slots are sometimes full when Blue Seals pay out.** 0.3 Planet cards per game are lost that way, out of 2.4.
-- **It hardly uses Observatory to the full.** It buys it 83% of the time when it can, but starts blinds with only 0.45 Planet cards of its main hand on average. Only 4% of games ever own one.
+- **The Flint, The Water, The Wall and The Hook** cause 36% of the lost Boss fights. It beats The Flint three times out of four, most other Bosses nine times out of ten.
+- **Slots are sometimes full when Blue Seals pay out.** 0.24 Planet cards per game are lost that way, out of 2.6.
+- **It has nearly given up Observatory.** It was shown how to use it, but buys it only 25% of the time when it can, down from 83% before the last two rounds, and then holds only 0.2 Planet cards of its main hand on average. Few games ever offer one, so training says little about what it is worth.
 - **It could use more money early.** With an earlier version, $10 more at the start raised the win rate from 29% to 49%. No way of playing that earns more has been found.
